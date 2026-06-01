@@ -1,0 +1,8 @@
+target/
+.idea/
+*.iml
+dist/
+node_modules/
+data/crawled/
+__pycache__/
+*.py[cod]

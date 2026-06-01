@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "crawler:install": "playwright install chromium",
+    "crawl:cid-acad": "node scripts/crawl_site.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.52.0"
+  }
+}

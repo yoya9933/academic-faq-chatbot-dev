@@ -1,0 +1,21 @@
+services:
+  app:
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-24h}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      OLLAMA_BATCH_SIZE: ${OLLAMA_BATCH_SIZE:-512}
+
+  ollama:
+    # Optional Linux/NVIDIA GPU support. deepseek-r1:14b requires significantly
+    # more VRAM and benefits from CUDA-enabled GPUs.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-24h}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      OLLAMA_BATCH_SIZE: ${OLLAMA_BATCH_SIZE:-512}

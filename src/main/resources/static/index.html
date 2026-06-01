@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NCKU FAQ 單次問答</title>
+    <style>
+        :root {
+            --bg: #f5efe3;
+            --paper: #fffdf8;
+            --ink: #1e2430;
+            --muted: #6a7280;
+            --line: #d8cfbe;
+            --accent: #b6462d;
+            --accent-dark: #7d2414;
+            --accent-soft: #f1d5c8;
+            --shadow: 0 22px 50px rgba(78, 52, 31, 0.12);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+            color: var(--ink);
+            background:
+                radial-gradient(circle at top left, rgba(182, 70, 45, 0.18), transparent 28%),
+                radial-gradient(circle at bottom right, rgba(135, 107, 46, 0.14), transparent 24%),
+                linear-gradient(180deg, #f7f1e6 0%, var(--bg) 100%);
+        }
+
+        main {
+            width: min(980px, calc(100% - 32px));
+            margin: 40px auto;
+            display: grid;
+            gap: 20px;
+        }
+
+        .hero,
+        .panel {
+            background: rgba(255, 253, 248, 0.92);
+            border: 1px solid rgba(216, 207, 190, 0.9);
+            border-radius: 24px;
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(8px);
+        }
+
+        .hero {
+            padding: 28px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hero::after {
+            content: "";
+            position: absolute;
+            inset: auto -40px -60px auto;
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, rgba(182, 70, 45, 0.18), rgba(182, 70, 45, 0));
+        }
+
+        .eyebrow {
+            display: inline-block;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+        }
+
+        h1 {
+            margin: 14px 0 10px;
+            font-size: clamp(32px, 6vw, 56px);
+            line-height: 0.95;
+            letter-spacing: -0.04em;
+        }
+
+        .lead {
+            max-width: 720px;
+            margin: 0;
+            color: var(--muted);
+            font-size: 16px;
+            line-height: 1.7;
+        }
+
+        .panel {
+            padding: 24px;
+        }
+
+        form {
+            display: grid;
+            gap: 14px;
+        }
+
+        label {
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 140px;
+            resize: vertical;
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            padding: 16px 18px;
+            font: inherit;
+            font-size: 16px;
+            color: var(--ink);
+            background: #fff;
+            transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 4px rgba(182, 70, 45, 0.12);
+            transform: translateY(-1px);
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+        }
+
+        button,
+        .secondary {
+            border: 0;
+            border-radius: 999px;
+            padding: 12px 18px;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 180ms ease, opacity 180ms ease, background 180ms ease;
+            text-decoration: none;
+        }
+
+        button {
+            color: #fff;
+            background: linear-gradient(135deg, var(--accent-dark), var(--accent));
+        }
+
+        .secondary {
+            display: none;
+            color: var(--ink);
+            background: #ece4d5;
+        }
+
+        .source-selector {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .source-selector label {
+            font-weight: 400;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .source-selector input[type="radio"] {
+            display: none;
+        }
+
+        .source-selector .pill {
+            display: inline-block;
+            padding: 8px 16px;
+            border-radius: 999px;
+            border: 1.5px solid var(--line);
+            background: var(--paper);
+            color: var(--muted);
+            font-size: 14px;
+            font-weight: 600;
+            transition: border-color 180ms ease, background 180ms ease, color 180ms ease;
+        }
+
+        .source-selector input[type="radio"]:checked + .pill {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+        }
+
+        button:hover,
+        .secondary:hover {
+            transform: translateY(-1px);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+            transform: none;
+        }
+
+        .hint,
+        .status {
+            font-size: 14px;
+            color: var(--muted);
+        }
+
+        .status.error {
+            color: #9a2e18;
+        }
+
+        .results {
+            display: none;
+            gap: 18px;
+        }
+
+        .results.visible {
+            display: grid;
+            animation: rise 360ms ease;
+        }
+
+        .answer {
+            padding: 22px;
+            border-radius: 20px;
+            background: linear-gradient(180deg, #fff 0%, #fbf4e9 100%);
+            border: 1px solid #eadcc7;
+        }
+
+        .answer-header {
+            margin-bottom: 10px;
+        }
+
+        .answer-header h2 {
+            margin: 0;
+            font-size: 20px;
+        }
+
+        .sources h2 {
+            margin: 0 0 10px;
+            font-size: 20px;
+        }
+
+        .answer p {
+            margin: 0;
+            line-height: 1.8;
+            white-space: pre-wrap;
+        }
+
+        .source-list {
+            display: grid;
+            gap: 14px;
+        }
+
+        .source-card {
+            border: 1px solid #e8dcc8;
+            border-radius: 18px;
+            padding: 18px;
+            background: var(--paper);
+        }
+
+        .source-meta {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        .source-card h3 {
+            margin: 0 0 10px;
+            font-size: 17px;
+        }
+
+        .source-card p {
+            margin: 0;
+            color: #374151;
+            line-height: 1.7;
+        }
+
+        .source-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .source-links a {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: background 180ms ease, transform 180ms ease;
+        }
+
+        .source-links a:hover {
+            background: #e8c4b4;
+            transform: translateY(-1px);
+        }
+
+        .source-links a::after {
+            content: "↗";
+            font-size: 11px;
+        }
+
+        .related-links {
+            padding: 16px 22px;
+            border-radius: 16px;
+            background: var(--accent-soft);
+            border: 1px solid #e8c4b4;
+            margin-top: 12px;
+        }
+
+        .related-links h3 {
+            margin: 0 0 10px;
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--accent-dark);
+        }
+
+        .related-links ul {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .related-links ul a {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: #fff;
+            color: var(--accent-dark);
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            border: 1px solid #e8c4b4;
+            transition: background 180ms ease, transform 180ms ease;
+        }
+
+        .related-links ul a:hover {
+            background: #f9ece6;
+            transform: translateY(-1px);
+        }
+
+        .related-links ul a::after {
+            content: "↗";
+            font-size: 11px;
+        }
+
+        @keyframes rise {
+            from {
+                opacity: 0;
+                transform: translateY(12px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @media (max-width: 640px) {
+            main {
+                width: min(100% - 20px, 980px);
+                margin: 20px auto 28px;
+            }
+
+            .hero,
+            .panel {
+                border-radius: 20px;
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 34px;
+            }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <section class="hero">
+        <span class="eyebrow">NCKU FAQ</span>
+        <h1>單次問答介面</h1>
+        <p class="lead">
+            選擇單位、輸入問題，系統會回覆答案並列出引用的 FAQ 依據。這個頁面不支援連續對話，成功送出一次後會鎖定輸入，避免聊天式追問。
+        </p>
+    </section>
+
+    <section class="panel">
+        <form id="chat-form">
+            <div class="source-selector">
+                <label>
+                    <input type="radio" name="source" value="彈性學制辦公室" checked>
+                    <span class="pill">彈性學制辦公室</span>
+                </label>
+                <label>
+                    <input type="radio" name="source" value="註冊組">
+                    <span class="pill">教務處・註冊組</span>
+                </label>
+                <label>
+                    <input type="radio" name="source" value="課務組">
+                    <span class="pill">教務處・課務組</span>
+                </label>
+                <label>
+                    <input type="radio" name="source" value="體育室">
+                    <span class="pill">教務處・體育室</span>
+                </label>
+                <label>
+                    <input type="radio" name="source" value="綜合業務組">
+                    <span class="pill">教務處・綜合業務組</span>
+                </label>
+            </div>
+            <label for="message">你的問題</label>
+            <textarea id="message" name="message" placeholder="例如：升大四可以申請校學士嗎？" required></textarea>
+            <div class="actions">
+                <button id="submit" type="submit">送出本次問題</button>
+                <a class="secondary" id="reset" href="/">重新開始</a>
+            </div>
+            <div class="hint">限制為單次問答。送出成功後若要再問，請重新整理或按「重新開始」。</div>
+            <div class="status" id="status" aria-live="polite"></div>
+        </form>
+    </section>
+
+    <section class="results" id="results">
+        <article class="answer">
+            <div class="answer-header">
+                <h2>系統回覆</h2>
+            </div>
+            <p id="reply"></p>
+        </article>
+        <section class="sources">
+            <h2>參考依據</h2>
+            <div class="source-list" id="sources"></div>
+        </section>
+    </section>
+</main>
+
+<script>
+    const form = document.getElementById("chat-form");
+    const messageInput = document.getElementById("message");
+    const submitButton = document.getElementById("submit");
+    const resetLink = document.getElementById("reset");
+    const statusBox = document.getElementById("status");
+    const results = document.getElementById("results");
+    const replyBox = document.getElementById("reply");
+    const sourcesBox = document.getElementById("sources");
+
+    const placeholders = {
+        "彈性學制辦公室": "例如：升大四可以申請校學士嗎？",
+        "註冊組": "例如：如何申請在學證明？",
+        "課務組": "例如：研究生學位考試要怎麼申請？",
+        "體育室": "例如：沒有選上體育課可以加簽嗎？",
+        "綜合業務組": "例如：成大大學部有哪些入學管道？"
+    };
+
+    function getSelectedSource() {
+        return form.querySelector("input[name='source']:checked").value;
+    }
+
+    form.querySelectorAll("input[name='source']").forEach(radio => {
+        radio.addEventListener("change", () => {
+            messageInput.placeholder = placeholders[radio.value] ?? "";
+        });
+    });
+
+    let hasCompleted = false;
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (hasCompleted) {
+            return;
+        }
+
+        const message = messageInput.value.trim();
+        const source = getSelectedSource();
+        if (!message) {
+            statusBox.textContent = "請先輸入問題。";
+            statusBox.className = "status error";
+            return;
+        }
+
+        submitButton.disabled = true;
+        statusBox.textContent = "查詢中，正在整理回答與參考依據。";
+        statusBox.className = "status";
+
+        try {
+            const response = await fetch("/chat", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ message, source })
+            });
+
+            const payload = await response.json();
+            if (!response.ok) {
+                throw new Error(payload.error || "查詢失敗");
+            }
+
+            renderResult(payload);
+            lockForm();
+        } catch (error) {
+            statusBox.textContent = error.message || "查詢失敗";
+            statusBox.className = "status error";
+            submitButton.disabled = false;
+        }
+    });
+
+    function renderResult(payload) {
+        replyBox.textContent = payload.reply || "不確定，請聯絡系辦";
+
+        const allLinks = [];
+        sourcesBox.innerHTML = "";
+
+        for (const source of payload.sources || []) {
+            const links = source.links || [];
+            links.forEach(link => {
+                if (!allLinks.some(l => l.url === link.url)) {
+                    allLinks.push(link);
+                }
+            });
+
+            const linksHtml = links.length > 0
+                ? `<div class="source-links">${links.map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}</a>`).join("")}</div>`
+                : "";
+
+            const item = document.createElement("article");
+            item.className = "source-card";
+            item.innerHTML = `
+                <div class="source-meta">
+                    <span>${escapeHtml(source.id)}</span>
+                    <span>相關分數 ${Number(source.score).toFixed(2)}</span>
+                </div>
+                <h3>${escapeHtml(source.question)}</h3>
+                <p>${escapeHtml(source.answer)}</p>
+                ${linksHtml}
+            `;
+            sourcesBox.appendChild(item);
+        }
+
+        const answerSection = document.querySelector(".answer");
+        const existingRelated = answerSection.querySelector(".related-links");
+        if (existingRelated) existingRelated.remove();
+
+        if (allLinks.length > 0) {
+            const relatedDiv = document.createElement("div");
+            relatedDiv.className = "related-links";
+            relatedDiv.innerHTML = `
+                <h3>相關連結</h3>
+                <ul>${allLinks.map(l => `<li><a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}</a></li>`).join("")}</ul>
+            `;
+            answerSection.appendChild(relatedDiv);
+        }
+
+        results.classList.add("visible");
+        statusBox.textContent = "本次問答已完成。";
+        statusBox.className = "status";
+    }
+
+    function lockForm() {
+        hasCompleted = true;
+        messageInput.disabled = true;
+        submitButton.disabled = true;
+        submitButton.textContent = "本次提問已完成";
+        resetLink.style.display = "inline-flex";
+    }
+
+    function escapeHtml(value) {
+        return String(value)
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll("\"", "&quot;")
+            .replaceAll("'", "&#39;");
+    }
+</script>
+</body>
+</html>

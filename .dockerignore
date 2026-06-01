@@ -1,0 +1,7 @@
+.git
+.idea
+target
+*.iml
+.codex
+node_modules
+data/crawled

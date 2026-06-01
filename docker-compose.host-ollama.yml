@@ -1,0 +1,44 @@
+services:
+  app:
+    build:
+      context: .
+    container_name: faq-chatbot-app
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+      intent-service:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
+      INTENT_SERVICE_URL: http://intent-service:8001
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-0}
+      OLLAMA_BATCH_SIZE: ${OLLAMA_BATCH_SIZE:-0}
+      CHATBOT_QUERY_REWRITE_ENABLED: "true"
+      CHATBOT_QUERY_REWRITE_MIN_CHARS: ${CHATBOT_QUERY_REWRITE_MIN_CHARS:-12}
+    ports:
+      - "28081:8081"
+
+  intent-service:
+    build: ./intent-service
+    container_name: intent-service
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+  ollama-init:
+    image: ollama/ollama:latest
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OLLAMA_HOST: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${OLLAMA_MODEL:-llama3.2} && ollama pull ${OLLAMA_EMBEDDING_MODEL:-bge-m3}"]
+    restart: "no"

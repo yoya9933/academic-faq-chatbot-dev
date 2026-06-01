@@ -1,0 +1,33 @@
+package edu.ncku.faqchatbot.service;
+
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class QueryRewriteServiceTest {
+
+    private final PromptService promptService = new PromptService();
+    private final OllamaService ollamaService = mock(OllamaService.class);
+    private final QueryRewriteService queryRewriteService = new QueryRewriteService(promptService, ollamaService);
+
+    @Test
+    void shouldReturnRewrittenQuery() {
+        when(ollamaService.generate(anyString())).thenReturn("升大四的學生可以申請校學士嗎？");
+
+        String rewritten = queryRewriteService.rewrite("我今年大三，我明年能申請校學士嗎？", "彈性學制辦公室");
+
+        assertThat(rewritten).isEqualTo("升大四的學生可以申請校學士嗎？");
+    }
+
+    @Test
+    void shouldFallBackToOriginalQuestionWhenRewriteFails() {
+        when(ollamaService.generate(anyString())).thenThrow(new IllegalStateException("ollama down"));
+
+        String rewritten = queryRewriteService.rewrite("已具備雙主修身份可以申請校學士嗎？", "彈性學制辦公室");
+
+        assertThat(rewritten).isEqualTo("已具備雙主修身份可以申請校學士嗎？");
+    }
+}
