@@ -70,3 +70,15 @@ docker compose down
 Do not remove named Docker volumes casually: Ollama model data persists there.
 Revert to an approved Git commit and rebuild containers after a controlled
 change review; verify health and question tests before re-opening access.
+
+## Embedding-service degradation
+
+The application attempts hybrid retrieval when the embedding index is available.
+If query-time embeddings fail, or no semantic matches exist for the selected
+office, retrieval falls back to **BM25** and reports `retrievalMethod=BM25`.
+This is a degraded service mode, not proof that the generated answer is correct.
+The final answer model still requires Ollama; if that model is down, the API
+returns a service-unavailable response.
+
+Check both normal and degraded behavior with the question review scripts, and
+review the retrieval-method column to detect shifts in the response mix.

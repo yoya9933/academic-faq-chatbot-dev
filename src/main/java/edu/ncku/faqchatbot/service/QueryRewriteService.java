@@ -10,6 +10,7 @@ public class QueryRewriteService {
 
     private final PromptService promptService;
     private final OllamaService ollamaService;
+    private static final int MAX_CACHE_ENTRIES = 256;
     private final Map<RewriteKey, String> cache = new ConcurrentHashMap<>();
 
     public QueryRewriteService(PromptService promptService, OllamaService ollamaService) {
@@ -30,6 +31,9 @@ public class QueryRewriteService {
             String normalized = normalizeRewrite(rewritten, userQuestion);
 
             String result = normalized.isBlank() ? userQuestion : normalized;
+            if (cache.size() >= MAX_CACHE_ENTRIES) {
+                cache.clear();
+            }
             cache.put(key, result);
             return result;
         } catch (IllegalStateException exception) {

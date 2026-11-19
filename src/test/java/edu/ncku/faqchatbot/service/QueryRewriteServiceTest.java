@@ -30,4 +30,20 @@ class QueryRewriteServiceTest {
 
         assertThat(rewritten).isEqualTo("已具備雙主修身份可以申請校學士嗎？");
     }
+
+    @Test
+    void shouldBoundCacheEvenForManyUniqueQuestions() {
+        when(ollamaService.generate(anyString())).thenReturn("重寫後的問題");
+        for (int i = 0; i < 300; i++) {
+            assertThat(queryRewriteService.rewrite("校學士問題" + i, "彈性學制辦公室"))
+                    .isEqualTo("重寫後的問題");
+        }
+
+        // Earlier entries are evicted when the configured cache bound is reached.
+        assertThat(queryRewriteService.rewrite("校學士問題0", "彈性學制辦公室"))
+                .isEqualTo("重寫後的問題");
+        org.mockito.Mockito.verify(ollamaService, org.mockito.Mockito.times(301))
+                .generate(anyString());
+    }
+
 }
