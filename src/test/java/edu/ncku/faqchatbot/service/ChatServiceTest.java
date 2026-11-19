@@ -69,6 +69,7 @@ class ChatServiceTest {
         ChatService chatService = new ChatService(
                 faqRepository,
                 hybridRetrievalService,
+                new FaqRelevanceGate(),
                 queryRewriteService,
                 promptService,
                 ollamaService,
@@ -90,25 +91,26 @@ class ChatServiceTest {
     @Test
     void shouldSkipRewriteWhenFlagDisabled() {
         FaqEntry faq = new FaqEntry(
-                "Q4",
+                "Q5",
                 "彈性學制辦公室",
-                "已具備雙主修身份可以申請校學士嗎？",
-                "可以申請。",
+                "校學士修課規劃何時審查？",
+                "課表不需另審。",
                 List.of("雙主修", "申請"),
                 List.of()
         );
 
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
         when(hybridRetrievalService.isHybridAvailable()).thenReturn(true);
-        when(hybridRetrievalService.search("已具備雙主修身份可以申請校學士嗎？", List.of(faq), 5))
+        when(hybridRetrievalService.search("校學士修課規劃何時審查？", List.of(faq), 5))
                 .thenReturn(List.of(new RetrievedFaq(faq, 1.2d)));
-        when(promptService.buildPrompt("已具備雙主修身份可以申請校學士嗎？", List.of(new RetrievedFaq(faq, 1.2d))))
+        when(promptService.buildPrompt("校學士修課規劃何時審查？", List.of(new RetrievedFaq(faq, 1.2d))))
                 .thenReturn("answer-prompt");
-        when(ollamaService.generate("answer-prompt")).thenReturn("可以申請。");
+        when(ollamaService.generate("answer-prompt")).thenReturn("課表不需另審。");
 
         ChatService chatService = new ChatService(
                 faqRepository,
                 hybridRetrievalService,
+                new FaqRelevanceGate(),
                 queryRewriteService,
                 promptService,
                 ollamaService,
@@ -118,12 +120,12 @@ class ChatServiceTest {
                 12
         );
 
-        var response = chatService.chat("已具備雙主修身份可以申請校學士嗎？", "彈性學制辦公室");
+        var response = chatService.chat("校學士修課規劃何時審查？", "彈性學制辦公室");
 
-        assertThat(response.reply()).isEqualTo("可以申請。");
+        assertThat(response.reply()).isEqualTo("課表不需另審。");
         assertThat(response.retrievalMethod()).isEqualTo("Hybrid");
         verify(queryRewriteService, never()).rewrite(anyString(), anyString());
-        verify(hybridRetrievalService).search("已具備雙主修身份可以申請校學士嗎？", List.of(faq), 5);
+        verify(hybridRetrievalService).search("校學士修課規劃何時審查？", List.of(faq), 5);
     }
 
     @Test
@@ -148,6 +150,7 @@ class ChatServiceTest {
         ChatService chatService = new ChatService(
                 faqRepository,
                 hybridRetrievalService,
+                new FaqRelevanceGate(),
                 queryRewriteService,
                 promptService,
                 ollamaService,
@@ -195,6 +198,7 @@ class ChatServiceTest {
         ChatService chatService = new ChatService(
                 faqRepository,
                 hybridRetrievalService,
+                new FaqRelevanceGate(),
                 queryRewriteService,
                 promptService,
                 ollamaService,
@@ -209,4 +213,70 @@ class ChatServiceTest {
         assertThat(response.reply()).isEqualTo("不可以等到明年申請。");
         assertThat(response.reply()).doesNotContain("休學");
     }
+    @Test
+    void shouldRefuseOffTopicQuestionBeforeCallingModel() {
+        FaqEntry faq = new FaqEntry("Q1", "彈性學制辦公室",
+                "升大四的學生可以申請校學士嗎？", "不可以。",
+                List.of("校學士", "申請"), List.of());
+        when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", true, 12);
+
+        var response = service.chat("請問明天天氣如何？", "彈性學制辦公室");
+
+        assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
+        assertThat(response.sources()).isEmpty();
+        assertThat(response.retrievalMethod()).isEqualTo("NoEvidence");
+        verify(hybridRetrievalService, never()).search(anyString(), anyList(), anyInt());
+        verify(ollamaService, never()).generate(anyString());
+    }
+
+    @Test
+    void shouldHoldConflictingDoubleMajorPolicyForHumanReview() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", true, 12);
+
+        var response = service.chat("我有雙主修資格，可以同時申請校學士嗎？", "彈性學制辦公室");
+
+        assertThat(response.reply()).contains("人工確認");
+        assertThat(response.sources()).isEmpty();
+        assertThat(response.retrievalMethod()).isEqualTo("ManualReview");
+        verify(ollamaService, never()).generate(anyString());
+    }
+
+    @Test
+    void shouldRejectUnknownSourceWithoutCallingModel() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat("校學士如何申請？", "unknown-office");
+
+        assertThat(response.retrievalMethod()).isEqualTo("UnknownSource");
+        assertThat(response.sources()).isEmpty();
+        verify(ollamaService, never()).generate(anyString());
+    }
+
+    @Test
+    void shouldRefuseEmptyRetrievalWithoutCallingModel() {
+        FaqEntry faq = new FaqEntry("Q0", "彈性學制辦公室",
+                "大三可以申請校學士嗎？", "可以。",
+                List.of("校學士", "大三"), List.of());
+        when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
+        when(hybridRetrievalService.search("大三可以申請校學士嗎？", List.of(faq), 5))
+                .thenReturn(List.of());
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat("大三可以申請校學士嗎？", "彈性學制辦公室");
+
+        assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
+        assertThat(response.retrievalMethod()).isEqualTo("NoMatch");
+        assertThat(response.sources()).isEmpty();
+        verify(ollamaService, never()).generate(anyString());
+    }
+
 }

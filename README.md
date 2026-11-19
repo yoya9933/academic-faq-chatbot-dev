@@ -2,6 +2,32 @@
 
 A FAQ chatbot for NCKU academic services, including the Flexible Learning Office, Registration Division, Curriculum Division, Physical Education Office, and General Academic Affairs Division. Retrieves relevant entries from curated FAQ datasets using BM25 keyword search plus LangChain4j embedding-based semantic search, then generates an answer via a local Ollama model.
 
+## Prototype verification and known limitations
+
+This is a prototype, **not** an officially approved campus service. The current
+datasets contain **137** records, including **32** University Scholar FAQs.
+The default answer model is `llama3.2`, with embeddings from `bge-m3`;
+Phi-3 and specific latency claims have not been verified against this code.
+
+The system now refuses unknown source categories, inputs without recognizable FAQ
+evidence, and empty retrieval results **before generating an answer**.
+University Scholar questions about retaining or applying for a double major/minor
+are held for human review because FAQ records Q4 and Q10 conflict. The lexical
+relevance check is conservative, can reject valid paraphrases, and does **not**
+establish policy correctness. Read [the FAQ audit](docs/faq-review.md).
+
+Run the schema check and Java tests locally:
+
+```bash
+python3 scripts/faq_audit.py
+./mvnw test
+```
+
+The existing 100-question scripts generate Markdown for **human review**, not a
+calibrated accuracy metric. Docker Compose binds the demo to
+`127.0.0.1:28081`. Formal campus deployment still requires TLS,
+access control, rate limiting, monitoring and a policy owner.
+
 ## Stack
 
 - Java 21 / Spring Boot 3

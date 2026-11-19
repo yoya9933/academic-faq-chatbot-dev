@@ -25,9 +25,15 @@ public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final Set<String> KNOWN_SOURCES = Set.of("彈性學制辦公室", "註冊組", "課務組", "體育室", "綜合業務組");
+    // See docs/faq-review.md: conflicting policy records are held for manual review.
+    private static final Set<String> REVIEW_PENDING_FAQ_IDS = Set.of("Q4", "Q10");
+    private static final String UNCERTAIN_REPLY = "不確定，請聯絡系辦";
+    private static final String POLICY_REVIEW_REPLY =
+            "校學士與雙主修／輔系的併行申請規定尚待人工確認，請洽成大彈性學制推動辦公室。";
 
     private final FaqRepository faqRepository;
     private final HybridRetrievalService hybridRetrievalService;
+    private final FaqRelevanceGate faqRelevanceGate;
     private final QueryRewriteService queryRewriteService;
     private final PromptService promptService;
     private final OllamaService ollamaService;
@@ -39,6 +45,7 @@ public class ChatService {
     public ChatService(
             FaqRepository faqRepository,
             HybridRetrievalService hybridRetrievalService,
+            FaqRelevanceGate faqRelevanceGate,
             QueryRewriteService queryRewriteService,
             PromptService promptService,
             OllamaService ollamaService,
@@ -49,6 +56,7 @@ public class ChatService {
     ) {
         this.faqRepository = faqRepository;
         this.hybridRetrievalService = hybridRetrievalService;
+        this.faqRelevanceGate = faqRelevanceGate;
         this.queryRewriteService = queryRewriteService;
         this.promptService = promptService;
         this.ollamaService = ollamaService;
@@ -62,10 +70,25 @@ public class ChatService {
         String requestId = UUID.randomUUID().toString().substring(0, 8);
         log.info("[chat:{}] received source={} messageLength={}", requestId, safeSource(source), safeLength(message));
 
+        if (source == null || !KNOWN_SOURCES.contains(source)) {
+            return abstain(UNCERTAIN_REPLY, "UnknownSource");
+        }
+        if (requiresPolicyReview(message, source)) {
+            return abstain(POLICY_REVIEW_REPLY, "ManualReview");
+        }
+
+        // Never provide contradictory unreviewed FAQ records to the LLM.
+        List<FaqEntry> faqs = faqRepository.findBySource(source).stream()
+                .filter(faq -> !REVIEW_PENDING_FAQ_IDS.contains(faq.id()))
+                .toList();
+        // Inspect the original question, before LLM rewriting can insert keywords.
+        if (!faqRelevanceGate.hasEvidence(message, faqs)) {
+            return abstain(UNCERTAIN_REPLY, "NoEvidence");
+        }
+
         IntentResponse intentResponse = classifyIntent(message);
         log.info("[chat:{}] intent={}", requestId, intentResponse.getIntent());
 
-        List<FaqEntry> faqs = faqRepository.findBySource(source);
         String retrievalQuery = shouldRewrite(message) ? queryRewriteService.rewrite(message, source) : message;
         if (!message.equals(retrievalQuery)) {
             log.info(
@@ -79,6 +102,9 @@ public class ChatService {
         boolean hybridAvailable = hybridRetrievalService.isHybridAvailable();
         String retrievalMethod = hybridAvailable ? "Hybrid" : "BM25";
         List<RetrievedFaq> matches = hybridRetrievalService.search(retrievalQuery, faqs, 5);
+        if (matches.isEmpty()) {
+            return abstain(UNCERTAIN_REPLY, "NoMatch");
+        }
         matches.forEach(m -> log.info(
                 "[chat:{}] match {} score={}",
                 requestId,
@@ -103,6 +129,23 @@ public class ChatService {
                 .toList();
 
         return new ChatResponse(reply, sources, retrievalMethod);
+    }
+
+    private ChatResponse abstain(String reply, String method) {
+        return new ChatResponse(reply, List.of(), method);
+    }
+
+    private boolean requiresPolicyReview(String question, String source) {
+        if (!"彈性學制辦公室".equals(source) || question == null) {
+            return false;
+        }
+        boolean concernsOtherDegree = question.contains("雙主修") || question.contains("輔系");
+        boolean concernsSchoolBachelor = question.contains("校學士") || question.contains("彈性學制");
+        boolean comparesDefinitions = List.of("差別", "差異", "等同", "有何不同", "一樣嗎")
+                .stream().anyMatch(question::contains);
+        boolean concernsApplication = List.of("申請", "放棄", "保留", "維持", "同時", "資格", "可以", "能否", "能不能")
+                .stream().anyMatch(question::contains);
+        return concernsOtherDegree && concernsSchoolBachelor && concernsApplication && !comparesDefinitions;
     }
 
     public IntentResponse classifyIntent(String question) {
