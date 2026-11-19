@@ -112,7 +112,7 @@ public class ChatService {
                 String.format("%.4f", m.score())
         ));
 
-        List<RetrievedFaq> promptMatches = selectPromptMatches(matches);
+        List<RetrievedFaq> promptMatches = selectPromptMatches(matches, hybridAvailable);
         String prompt = promptService.buildPrompt(message, promptMatches);
         String reply = ollamaService.generate(prompt);
         if (reply == null || reply.isBlank() || UNCERTAIN_REPLY.equals(reply.trim())) {
@@ -144,10 +144,10 @@ public class ChatService {
             return false;
         }
         boolean concernsOtherDegree = question.contains("雙主修") || question.contains("輔系");
-        boolean concernsSchoolBachelor = question.contains("校學士") || question.contains("彈性學制");
+        boolean concernsSchoolBachelor = question.contains("校學士") || question.contains("雙學士") || question.contains("彈性學制");
         boolean comparesDefinitions = List.of("差別", "差異", "等同", "有何不同", "一樣嗎")
                 .stream().anyMatch(question::contains);
-        boolean concernsApplication = List.of("申請", "放棄", "保留", "維持", "同時", "資格", "可以", "能否", "能不能")
+        boolean concernsApplication = List.of("申請", "放棄", "保留", "維持", "同時", "一起", "並行", "兼修", "資格", "可以", "能否", "能不能")
                 .stream().anyMatch(question::contains);
         return concernsOtherDegree && concernsSchoolBachelor && concernsApplication && !comparesDefinitions;
     }
@@ -188,13 +188,15 @@ public class ChatService {
         return message.strip().length() >= queryRewriteMinChars;
     }
 
-    private List<RetrievedFaq> selectPromptMatches(List<RetrievedFaq> matches) {
+    private List<RetrievedFaq> selectPromptMatches(List<RetrievedFaq> matches, boolean hybridAvailable) {
         if (matches.isEmpty()) {
             return matches;
         }
 
         RetrievedFaq topMatch = matches.getFirst();
-        if (topMatch.score() >= 0.98d) {
+        // BM25 scores are unbounded, while Hybrid scores are normalized.
+        // Do not apply the Hybrid cutoff to raw BM25 results.
+        if (hybridAvailable && topMatch.score() >= 0.98d) {
             return List.of(topMatch);
         }
 

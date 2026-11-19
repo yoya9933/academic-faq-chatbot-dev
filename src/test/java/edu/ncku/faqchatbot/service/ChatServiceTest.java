@@ -293,6 +293,7 @@ class ChatServiceTest {
         var other = new RetrievedFaq(secondary, 0.80d);
         when(faqRepository.findBySource("彈性學制辦公室"))
                 .thenReturn(List.of(relevant, secondary));
+        when(hybridRetrievalService.isHybridAvailable()).thenReturn(true);
         when(hybridRetrievalService.search(question, List.of(relevant, secondary), 5))
                 .thenReturn(List.of(top, other));
         when(promptService.buildPrompt(question, List.of(top))).thenReturn("answer-prompt");
@@ -328,6 +329,47 @@ class ChatServiceTest {
         assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
         assertThat(response.retrievalMethod()).isEqualTo("LLMRefusal");
         assertThat(response.sources()).isEmpty();
+    }
+
+
+    @Test
+    void shouldSendMultipleBm25CandidatesWithoutUsingHybridScoreThreshold() {
+        FaqEntry first = new FaqEntry("Q11", "彈性學制辦公室",
+                "校學士學程怎麼更改？", "依公告申請變更。",
+                List.of("校學士", "更改"), List.of());
+        FaqEntry second = new FaqEntry("Q5", "彈性學制辦公室",
+                "課程規劃需要審核嗎？", "須經審查。",
+                List.of("課程", "規劃"), List.of());
+        String question = "校學士課程規劃可以更改嗎？";
+        var a = new RetrievedFaq(first, 19.0d);
+        var b = new RetrievedFaq(second, 14.0d);
+        when(faqRepository.findBySource("彈性學制辦公室"))
+                .thenReturn(List.of(first, second));
+        when(hybridRetrievalService.search(question, List.of(first, second), 5))
+                .thenReturn(List.of(a, b));
+        when(promptService.buildPrompt(question, List.of(a, b))).thenReturn("prompt");
+        when(ollamaService.generate("prompt")).thenReturn("請依公告確認更改流程。");
+
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+        var response = service.chat(question, "彈性學制辦公室");
+
+        verify(promptService).buildPrompt(question, List.of(a, b));
+        assertThat(response.sources()).extracting(s -> s.id()).containsExactly("Q11", "Q5");
+    }
+
+    @Test
+    void shouldHoldParaphrasedDoubleMajorApplicationQuestions() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat("雙學士與雙主修可以一起念嗎？", "彈性學制辦公室");
+
+        assertThat(response.retrievalMethod()).isEqualTo("ManualReview");
+        assertThat(response.sources()).isEmpty();
+        verify(ollamaService, never()).generate(anyString());
     }
 
 }

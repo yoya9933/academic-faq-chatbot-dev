@@ -163,3 +163,6 @@ The first command exports Markdown, CSV with blank human rating fields, and
 machine-readable response/refusal/latency metrics. The second requires
 **actual human grading** and does not infer accuracy from HTTP success.
 See [FAQ evaluation guide](docs/faq-review.md) for out-of-scope and policy probes.
+
+For campus-restricted pilot infrastructure and operational requirements, see
+[deployment runbook](docs/pilot-deployment.md). This is **not** a public launch approval.
