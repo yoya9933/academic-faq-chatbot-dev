@@ -19,7 +19,7 @@ services:
       CHATBOT_QUERY_REWRITE_ENABLED: "true"
       CHATBOT_QUERY_REWRITE_MIN_CHARS: ${CHATBOT_QUERY_REWRITE_MIN_CHARS:-12}
     ports:
-      - "28081:8081"
+      - "127.0.0.1:28081:8081"
 
   ollama:
     image: ollama/ollama:latest
