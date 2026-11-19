@@ -99,9 +99,11 @@ public class ChatService {
             );
         }
 
-        boolean hybridAvailable = hybridRetrievalService.isHybridAvailable();
-        String retrievalMethod = hybridAvailable ? "Hybrid" : "BM25";
-        List<RetrievedFaq> matches = hybridRetrievalService.search(retrievalQuery, faqs, 5);
+        HybridRetrievalService.SearchResult retrieval =
+                hybridRetrievalService.searchWithMethod(retrievalQuery, faqs, 5);
+        String retrievalMethod = retrieval.method();
+        boolean hybridAvailable = "Hybrid".equals(retrievalMethod);
+        List<RetrievedFaq> matches = retrieval.matches();
         if (matches.isEmpty()) {
             return abstain(UNCERTAIN_REPLY, "NoMatch");
         }

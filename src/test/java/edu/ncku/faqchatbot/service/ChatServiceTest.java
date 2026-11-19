@@ -59,9 +59,8 @@ class ChatServiceTest {
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
         when(queryRewriteService.rewrite("我今年大三，我明年能申請校學士嗎？", "彈性學制辦公室"))
                 .thenReturn("升大四的學生可以申請校學士嗎？");
-        when(hybridRetrievalService.isHybridAvailable()).thenReturn(false);
-        when(hybridRetrievalService.search("升大四的學生可以申請校學士嗎？", List.of(faq), 5))
-                .thenReturn(List.of(new RetrievedFaq(faq, 1.5d)));
+        when(hybridRetrievalService.searchWithMethod("升大四的學生可以申請校學士嗎？", List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(new RetrievedFaq(faq, 1.5d)), "BM25"));
         when(promptService.buildPrompt("我今年大三，我明年能申請校學士嗎？", List.of(new RetrievedFaq(faq, 1.5d))))
                 .thenReturn("answer-prompt");
         when(ollamaService.generate("answer-prompt")).thenReturn("不可以。");
@@ -84,7 +83,7 @@ class ChatServiceTest {
         assertThat(response.reply()).isEqualTo("不可以。");
         assertThat(response.sources()).extracting(source -> source.id()).containsExactly("Q1");
         assertThat(response.retrievalMethod()).isEqualTo("BM25");
-        verify(hybridRetrievalService).search("升大四的學生可以申請校學士嗎？", List.of(faq), 5);
+        verify(hybridRetrievalService).searchWithMethod("升大四的學生可以申請校學士嗎？", List.of(faq), 5);
         verify(promptService).buildPrompt("我今年大三，我明年能申請校學士嗎？", List.of(new RetrievedFaq(faq, 1.5d)));
     }
 
@@ -100,9 +99,8 @@ class ChatServiceTest {
         );
 
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
-        when(hybridRetrievalService.isHybridAvailable()).thenReturn(true);
-        when(hybridRetrievalService.search("校學士修課規劃何時審查？", List.of(faq), 5))
-                .thenReturn(List.of(new RetrievedFaq(faq, 1.2d)));
+        when(hybridRetrievalService.searchWithMethod("校學士修課規劃何時審查？", List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(new RetrievedFaq(faq, 1.2d)), "Hybrid"));
         when(promptService.buildPrompt("校學士修課規劃何時審查？", List.of(new RetrievedFaq(faq, 1.2d))))
                 .thenReturn("answer-prompt");
         when(ollamaService.generate("answer-prompt")).thenReturn("課表不需另審。");
@@ -125,7 +123,7 @@ class ChatServiceTest {
         assertThat(response.reply()).isEqualTo("課表不需另審。");
         assertThat(response.retrievalMethod()).isEqualTo("Hybrid");
         verify(queryRewriteService, never()).rewrite(anyString(), anyString());
-        verify(hybridRetrievalService).search("校學士修課規劃何時審查？", List.of(faq), 5);
+        verify(hybridRetrievalService).searchWithMethod("校學士修課規劃何時審查？", List.of(faq), 5);
     }
 
     @Test
@@ -140,9 +138,8 @@ class ChatServiceTest {
         );
 
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
-        when(hybridRetrievalService.isHybridAvailable()).thenReturn(true);
-        when(hybridRetrievalService.search("校學士？", List.of(faq), 5))
-                .thenReturn(List.of(new RetrievedFaq(faq, 1.0d)));
+        when(hybridRetrievalService.searchWithMethod("校學士？", List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(new RetrievedFaq(faq, 1.0d)), "Hybrid"));
         when(promptService.buildPrompt("校學士？", List.of(new RetrievedFaq(faq, 1.0d))))
                 .thenReturn("answer-prompt");
         when(ollamaService.generate("answer-prompt")).thenReturn("校學士是彈性跨域學習制度。");
@@ -164,7 +161,7 @@ class ChatServiceTest {
 
         assertThat(response.reply()).isEqualTo("校學士是彈性跨域學習制度。");
         verify(queryRewriteService, never()).rewrite(anyString(), anyString());
-        verify(hybridRetrievalService).search("校學士？", List.of(faq), 5);
+        verify(hybridRetrievalService).searchWithMethod("校學士？", List.of(faq), 5);
     }
 
     @Test
@@ -188,9 +185,8 @@ class ChatServiceTest {
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
         when(queryRewriteService.rewrite(question, "彈性學制辦公室"))
                 .thenReturn("升大四的學生可以申請校學士嗎？");
-        when(hybridRetrievalService.isHybridAvailable()).thenReturn(true);
-        when(hybridRetrievalService.search("升大四的學生可以申請校學士嗎？", List.of(faq), 5))
-                .thenReturn(List.of(new RetrievedFaq(faq, 1.0d)));
+        when(hybridRetrievalService.searchWithMethod("升大四的學生可以申請校學士嗎？", List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(new RetrievedFaq(faq, 1.0d)), "Hybrid"));
         when(promptService.buildPrompt(question, List.of(new RetrievedFaq(faq, 1.0d))))
                 .thenReturn("answer-prompt");
         when(ollamaService.generate("answer-prompt")).thenReturn("不可以等到明年申請。");
@@ -228,7 +224,7 @@ class ChatServiceTest {
         assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
         assertThat(response.sources()).isEmpty();
         assertThat(response.retrievalMethod()).isEqualTo("NoEvidence");
-        verify(hybridRetrievalService, never()).search(anyString(), anyList(), anyInt());
+        verify(hybridRetrievalService, never()).searchWithMethod(anyString(), anyList(), anyInt());
         verify(ollamaService, never()).generate(anyString());
     }
 
@@ -265,8 +261,8 @@ class ChatServiceTest {
                 "大三可以申請校學士嗎？", "可以。",
                 List.of("校學士", "大三"), List.of());
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
-        when(hybridRetrievalService.search("大三可以申請校學士嗎？", List.of(faq), 5))
-                .thenReturn(List.of());
+        when(hybridRetrievalService.searchWithMethod("大三可以申請校學士嗎？", List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(), "BM25"));
         ChatService service = new ChatService(faqRepository, hybridRetrievalService,
                 new FaqRelevanceGate(), queryRewriteService, promptService,
                 ollamaService, null, "", false, 12);
@@ -293,9 +289,8 @@ class ChatServiceTest {
         var other = new RetrievedFaq(secondary, 0.80d);
         when(faqRepository.findBySource("彈性學制辦公室"))
                 .thenReturn(List.of(relevant, secondary));
-        when(hybridRetrievalService.isHybridAvailable()).thenReturn(true);
-        when(hybridRetrievalService.search(question, List.of(relevant, secondary), 5))
-                .thenReturn(List.of(top, other));
+        when(hybridRetrievalService.searchWithMethod(question, List.of(relevant, secondary), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(top, other), "Hybrid"));
         when(promptService.buildPrompt(question, List.of(top))).thenReturn("answer-prompt");
         when(ollamaService.generate("answer-prompt")).thenReturn("需準備學習計畫書。");
 
@@ -316,8 +311,8 @@ class ChatServiceTest {
         String question = "申請校學士需要哪些文件？";
         var match = new RetrievedFaq(faq, 0.8d);
         when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
-        when(hybridRetrievalService.search(question, List.of(faq), 5))
-                .thenReturn(List.of(match));
+        when(hybridRetrievalService.searchWithMethod(question, List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(match), "BM25"));
         when(promptService.buildPrompt(question, List.of(match))).thenReturn("answer-prompt");
         when(ollamaService.generate("answer-prompt")).thenReturn("不確定，請聯絡系辦");
 
@@ -345,8 +340,8 @@ class ChatServiceTest {
         var b = new RetrievedFaq(second, 14.0d);
         when(faqRepository.findBySource("彈性學制辦公室"))
                 .thenReturn(List.of(first, second));
-        when(hybridRetrievalService.search(question, List.of(first, second), 5))
-                .thenReturn(List.of(a, b));
+        when(hybridRetrievalService.searchWithMethod(question, List.of(first, second), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(a, b), "BM25"));
         when(promptService.buildPrompt(question, List.of(a, b))).thenReturn("prompt");
         when(ollamaService.generate("prompt")).thenReturn("請依公告確認更改流程。");
 
