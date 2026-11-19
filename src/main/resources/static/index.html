@@ -428,7 +428,7 @@
                 <button id="submit" type="submit">送出本次問題</button>
                 <a class="secondary" id="reset" href="/">重新開始</a>
             </div>
-            <div class="hint">限制為單次問答。送出成功後若要再問，請重新整理或按「重新開始」。</div>
+            <div class="hint">限制為單次問答。送出成功後若要再問，請重新整理或按「重新開始」。本服務仍在測試，重要申請規定請以成大官方公告及承辦單位回覆為準。</div>
             <div class="status" id="status" aria-live="polite"></div>
         </form>
     </section>
@@ -525,7 +525,7 @@
         sourcesBox.innerHTML = "";
 
         for (const source of payload.sources || []) {
-            const links = source.links || [];
+            const links = (source.links || []).filter(link => isSafeHttpUrl(link.url));
             links.forEach(link => {
                 if (!allLinks.some(l => l.url === link.url)) {
                     allLinks.push(link);
@@ -533,7 +533,7 @@
             });
 
             const linksHtml = links.length > 0
-                ? `<div class="source-links">${links.map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}</a>`).join("")}</div>`
+                ? `<div class="source-links">${links.map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label)}</a>`).join("")}</div>`
                 : "";
 
             const item = document.createElement("article");
@@ -559,7 +559,7 @@
             relatedDiv.className = "related-links";
             relatedDiv.innerHTML = `
                 <h3>相關連結</h3>
-                <ul>${allLinks.map(l => `<li><a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}</a></li>`).join("")}</ul>
+                <ul>${allLinks.map(l => `<li><a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label)}</a></li>`).join("")}</ul>
             `;
             answerSection.appendChild(relatedDiv);
         }
@@ -575,6 +575,15 @@
         submitButton.disabled = true;
         submitButton.textContent = "本次提問已完成";
         resetLink.style.display = "inline-flex";
+    }
+
+    function isSafeHttpUrl(value) {
+        try {
+            const url = new URL(value);
+            return url.protocol === "https:" || url.protocol === "http:";
+        } catch {
+            return false;
+        }
     }
 
     function escapeHtml(value) {

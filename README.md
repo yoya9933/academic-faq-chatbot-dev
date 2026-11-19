@@ -148,3 +148,18 @@ Run both steps:
 ```bash
 make crawl-clean-cid-acad
 ```
+
+
+### Human-reviewed quality evaluation
+
+Run the official-scope 100-question script after starting Docker:
+
+~~~bash
+python3 scripts/make100.py --url http://localhost:28081 --source 彈性學制辦公室 --questions scripts/questions/flexible.txt --out review_flexible.md
+python3 scripts/score_review.py review_flexible.csv --require-complete
+~~~
+
+The first command exports Markdown, CSV with blank human rating fields, and
+machine-readable response/refusal/latency metrics. The second requires
+**actual human grading** and does not infer accuracy from HTTP success.
+See [FAQ evaluation guide](docs/faq-review.md) for out-of-scope and policy probes.

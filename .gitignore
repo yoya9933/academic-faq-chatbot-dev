@@ -6,3 +6,6 @@ node_modules/
 data/crawled/
 __pycache__/
 *.py[cod]
+review_*.md
+review_*.csv
+review_*.json

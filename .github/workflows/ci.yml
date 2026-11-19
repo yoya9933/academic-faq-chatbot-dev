@@ -19,5 +19,7 @@ jobs:
           cache: maven
       - name: Check FAQ data
         run: python3 scripts/faq_audit.py
+      - name: Test review and scoring scripts
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
       - name: Run Java unit tests
         run: ./mvnw -B test

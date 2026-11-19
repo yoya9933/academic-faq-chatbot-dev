@@ -279,4 +279,55 @@ class ChatServiceTest {
         verify(ollamaService, never()).generate(anyString());
     }
 
+
+    @Test
+    void shouldCiteOnlyFaqsSuppliedToAnswerPrompt() {
+        FaqEntry relevant = new FaqEntry("Q2", "彈性學制辦公室",
+                "申請校學士需要哪些文件？", "學習計畫書。",
+                List.of("申請", "校學士"), List.of());
+        FaqEntry secondary = new FaqEntry("Q3", "彈性學制辦公室",
+                "預約學習規劃師要去哪裡？", "請至官網預約。",
+                List.of("預約", "諮詢"), List.of());
+        String question = "申請校學士需要哪些文件？";
+        var top = new RetrievedFaq(relevant, 0.99d);
+        var other = new RetrievedFaq(secondary, 0.80d);
+        when(faqRepository.findBySource("彈性學制辦公室"))
+                .thenReturn(List.of(relevant, secondary));
+        when(hybridRetrievalService.search(question, List.of(relevant, secondary), 5))
+                .thenReturn(List.of(top, other));
+        when(promptService.buildPrompt(question, List.of(top))).thenReturn("answer-prompt");
+        when(ollamaService.generate("answer-prompt")).thenReturn("需準備學習計畫書。");
+
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+        var response = service.chat(question, "彈性學制辦公室");
+
+        assertThat(response.sources()).extracting(source -> source.id()).containsExactly("Q2");
+        verify(promptService).buildPrompt(question, List.of(top));
+    }
+
+    @Test
+    void shouldNotShowReferencesForModelRefusal() {
+        FaqEntry faq = new FaqEntry("Q2", "彈性學制辦公室",
+                "申請校學士需要哪些文件？", "學習計畫書。",
+                List.of("校學士", "申請"), List.of());
+        String question = "申請校學士需要哪些文件？";
+        var match = new RetrievedFaq(faq, 0.8d);
+        when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
+        when(hybridRetrievalService.search(question, List.of(faq), 5))
+                .thenReturn(List.of(match));
+        when(promptService.buildPrompt(question, List.of(match))).thenReturn("answer-prompt");
+        when(ollamaService.generate("answer-prompt")).thenReturn("不確定，請聯絡系辦");
+
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+        var response = service.chat(question, "彈性學制辦公室");
+
+        assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
+        assertThat(response.retrievalMethod()).isEqualTo("LLMRefusal");
+        assertThat(response.sources()).isEmpty();
+    }
+
 }

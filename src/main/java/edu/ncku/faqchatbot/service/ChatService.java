@@ -115,10 +115,14 @@ public class ChatService {
         List<RetrievedFaq> promptMatches = selectPromptMatches(matches);
         String prompt = promptService.buildPrompt(message, promptMatches);
         String reply = ollamaService.generate(prompt);
+        if (reply == null || reply.isBlank() || UNCERTAIN_REPLY.equals(reply.trim())) {
+            return abstain(UNCERTAIN_REPLY, "LLMRefusal");
+        }
         reply = applyIntentStrategy(reply, message, intentResponse);
         log.info("[chat:{}] completed retrievalMethod={} replyLength={}", requestId, retrievalMethod, safeLength(reply));
 
-        List<SourceReference> sources = matches.stream()
+        // Cite only FAQs provided to the answer model, never incidental retrieval matches.
+        List<SourceReference> sources = promptMatches.stream()
                 .map(match -> new SourceReference(
                         match.faq().id(),
                         match.faq().question(),
