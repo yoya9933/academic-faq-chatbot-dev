@@ -141,7 +141,7 @@ public class ChatService {
         return new ChatResponse(reply, List.of(), method);
     }
 
-    private boolean requiresPolicyReview(String question, String source) {
+    static boolean requiresPolicyReview(String question, String source) {
         if (!"彈性學制辦公室".equals(source) || question == null) {
             return false;
         }

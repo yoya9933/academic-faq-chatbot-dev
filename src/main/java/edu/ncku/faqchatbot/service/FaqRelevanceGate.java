@@ -10,7 +10,7 @@ import java.util.Set;
 @Component
 public class FaqRelevanceGate {
     // Conservative lexical gate, not a calibrated confidence score.
-    private static final Set<String> GENERIC_BIGRAMS = Set.of(
+    static final Set<String> GENERIC_BIGRAMS = Set.of(
             "我想", "請問", "怎麼", "如何", "可以", "是否", "不能", "需要",
             "如果", "目前", "甚麼", "什麼", "怎樣", "學生", "學校", "哪些",
             "哪裡", "程序", "流程", "相關", "詳細", "幫我", "問題",
