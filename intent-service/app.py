@@ -11,7 +11,7 @@ from prompts import INTENT_CLASSIFICATION_PROMPT
 
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "deepseek-r1:14b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 
 app = FastAPI(title="intent-service")
 

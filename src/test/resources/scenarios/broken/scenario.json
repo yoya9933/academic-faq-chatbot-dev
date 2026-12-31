@@ -1,0 +1,9 @@
+{
+  "id": "broken",
+  "faqFiles": [],
+  "anonymizeFiles": [],
+  "offices": [{ "id": "甲", "label": "甲" }],
+  "topics": [{ "label": "掛號", "office": "乙", "terms": ["掛號"] }],
+  "formWords": [],
+  "outOfScope": []
+}

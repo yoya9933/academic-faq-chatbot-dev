@@ -25,6 +25,7 @@ public class EmbeddingRetrievalService {
 
     private final FaqRepository faqRepository;
     private final OllamaEmbeddingModel embeddingModel;
+    private final boolean disabled;
     private InMemoryEmbeddingStore<TextSegment> store;
     private boolean available = false;
 
@@ -34,6 +35,8 @@ public class EmbeddingRetrievalService {
             @Value("${ollama.embedding-model}") String embeddingModelName
     ) {
         this.faqRepository = faqRepository;
+        // OLLAMA_EMBEDDING_MODEL=none: keyword search only, no embedding model needed.
+        this.disabled = "none".equals(embeddingModelName);
         this.embeddingModel = OllamaEmbeddingModel.builder()
                 .baseUrl(baseUrl)
                 .modelName(embeddingModelName)
@@ -42,6 +45,10 @@ public class EmbeddingRetrievalService {
 
     @PostConstruct
     void index() {
+        if (disabled) {
+            log.info("Embedding disabled; using BM25 only.");
+            return;
+        }
         store = new InMemoryEmbeddingStore<>();
         List<FaqEntry> faqs = faqRepository.findAll();
         int indexedCount = 0;

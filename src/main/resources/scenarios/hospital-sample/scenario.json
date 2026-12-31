@@ -1,0 +1,31 @@
+{
+  "id": "hospital-sample",
+  "faqFiles": ["scenarios/hospital-sample/faqs.json"],
+  "anonymizeFiles": ["scenarios/campus/anonymize.json"],
+  "offices": [
+    { "id": "掛號櫃台", "label": "掛號櫃台", "placeholder": "例如：第一次來要怎麼掛號？" },
+    { "id": "批價領藥", "label": "批價・領藥", "placeholder": "例如：領藥單弄丟了怎麼辦？" },
+    { "id": "病歷室", "label": "病歷室", "placeholder": "例如：可以請家人代辦病歷影本嗎？" },
+    { "id": "住院服務中心", "label": "住院服務中心", "placeholder": "例如：住院當天要去哪裡報到？" }
+  ],
+  "page": {
+    "title": "醫院窗口導引（範例資料）",
+    "badge": "範例場景",
+    "heading": "該去哪個窗口？",
+    "lead": "輸入想辦的事，系統會找出負責的窗口，並列出依據。",
+    "notice": "這是用來示範換場景的虛構資料，不是任何醫院的規定，也不提供醫療建議。"
+  },
+  "assistantRole": "an assistant helping hospital visitors find the right service counter. Never give medical advice",
+  "uncertainReply": "不確定，請洽服務台。身體不舒服請直接找醫護人員。",
+  "clarifyPrompt": "你要辦哪一件事？",
+  "topics": [
+    { "label": "掛號", "office": "掛號櫃台", "terms": ["掛號"] },
+    { "label": "領藥", "office": "批價領藥", "terms": ["領藥"] },
+    { "label": "批價繳費", "office": "批價領藥", "terms": ["批價", "收據"] },
+    { "label": "病歷影本", "office": "病歷室", "terms": ["病歷"] },
+    { "label": "診斷書", "office": "病歷室", "terms": ["診斷書"] },
+    { "label": "住院", "office": "住院服務中心", "terms": ["住院", "出院"] }
+  ],
+  "formWords": ["醫院", "病人", "家屬", "證件", "攜帶", "要帶", "櫃台", "服務台"],
+  "outOfScope": ["症狀", "發燒", "頭痛", "吃什麼藥", "停藥", "劑量", "停車", "餐廳", "天氣"]
+}

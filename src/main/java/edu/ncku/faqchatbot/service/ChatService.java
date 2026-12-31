@@ -70,7 +70,7 @@ public class ChatService {
         String requestId = UUID.randomUUID().toString().substring(0, 8);
         log.info("[chat:{}] received source={} messageLength={}", requestId, safeSource(source), safeLength(message));
 
-        if (source == null || !KNOWN_SOURCES.contains(source)) {
+        if (source == null || (!KNOWN_SOURCES.contains(source) && faqRepository.findBySource(source).isEmpty())) {
             return abstain(UNCERTAIN_REPLY, "UnknownSource");
         }
         if (requiresPolicyReview(message, source)) {
@@ -141,7 +141,7 @@ public class ChatService {
         return new ChatResponse(reply, List.of(), method);
     }
 
-    private boolean requiresPolicyReview(String question, String source) {
+    static boolean requiresPolicyReview(String question, String source) {
         if (!"彈性學制辦公室".equals(source) || question == null) {
             return false;
         }
