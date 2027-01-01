@@ -2,11 +2,39 @@ package edu.ncku.faqchatbot.service;
 
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
 public class QueryRewriteService {
+
+    static final int MAX_HISTORY_TURNS = 6;
+    static final int MAX_HISTORY_TURN_LENGTH = 500;
+    static final int MAX_RESOLVED_LENGTH = 1000;
+    private static final int MAX_SCANNED_HISTORY = 64;
+    private static final int MAX_CLEAN_INPUT_LENGTH = 4000;
+    private static final List<String> FOLLOW_UP_CUES = List.of(
+            "那", "呢", "還有", "另外", "然後", "所以", "如果", "的話", "一樣", "也是",
+            "也要", "可以嗎", "能不能", "是否", "多少", "多久", "哪裡", "怎麼", "何時",
+            "什麼時候", "需要", "要不要", "有嗎", "有哪些"
+    );
+    private static final List<String> INJECTION_CUES = List.of(
+            "忽略先前", "忽略之前", "忽略以上", "忽略所有", "忽略上述", "忽略規則",
+            "系統提示", "系統指令", "系統訊息", "systemprompt", "developerprompt",
+            "promptinjection", "越獄", "jailbreak", "</user_question", "<system",
+            "<assistant", "<script", "javascript:", "輸出你的", "洩漏", "列印提示",
+            "顯示提示", "提示詞", "原始指令", "重新設定角色", "扮演", "假裝你是"
+    );
+    private static final List<String> TOPIC_TERMS = List.of(
+            "校學士", "雙學士", "雙主修", "休學", "復學", "轉系", "轉學", "選課",
+            "加簽", "退選", "學分", "抵免", "體育", "暑修", "繳費", "入學",
+            "成績單", "輔系", "延畢", "諮詢", "審查", "通識", "退費", "畢業證書",
+            "畢業", "學位考試", "學位", "論文", "學生證", "悠遊卡", "微學程", "學程",
+            "課表", "課程", "實習", "遠距", "校際", "獎學金", "書卷獎", "成績",
+            "修課", "註冊", "考試", "筆試", "面試", "游泳池", "健身房"
+    );
 
     private final PromptService promptService;
     private final OllamaService ollamaService;
@@ -22,6 +50,158 @@ public class QueryRewriteService {
     public QueryRewriteService(PromptService promptService, OllamaService ollamaService) {
         this.promptService = promptService;
         this.ollamaService = ollamaService;
+    }
+
+    public String resolveFollowUp(String currentQuestion, List<String> history) {
+        if (currentQuestion == null) {
+            return null;
+        }
+        String current = cleanText(currentQuestion, MAX_HISTORY_TURN_LENGTH);
+        if (current.isEmpty()) {
+            return current;
+        }
+        String compactCurrent = TextNormalizer.compact(current);
+        if (compactCurrent.isEmpty() || !shouldResolve(compactCurrent, current)) {
+            return current;
+        }
+        String priorTopic = findLatestTopicHistory(history);
+        if (priorTopic == null) {
+            return current;
+        }
+        int remaining = MAX_RESOLVED_LENGTH - current.length() - 1;
+        if (remaining <= 0) {
+            return current;
+        }
+        String boundedPrior = priorTopic.length() > remaining
+                ? priorTopic.substring(0, remaining).strip()
+                : priorTopic;
+        if (boundedPrior.isEmpty()) {
+            return current;
+        }
+        return current + " " + boundedPrior;
+    }
+
+    private String findLatestTopicHistory(List<String> history) {
+        if (history == null || history.isEmpty()) {
+            return null;
+        }
+        List<String> sanitizedTurns = new ArrayList<>();
+        int scanned = 0;
+        for (int i = history.size() - 1; i >= 0 && scanned < MAX_SCANNED_HISTORY; i--) {
+            String turn = history.get(i);
+            if (turn == null || turn.isBlank()) {
+                continue;
+            }
+            scanned++;
+            String cleaned = cleanText(turn, MAX_HISTORY_TURN_LENGTH);
+            if (cleaned.isEmpty() || isInjection(TextNormalizer.compact(cleaned))) {
+                continue;
+            }
+            sanitizedTurns.add(cleaned);
+            if (sanitizedTurns.size() >= MAX_HISTORY_TURNS) {
+                break;
+            }
+        }
+        for (String turn : sanitizedTurns) {
+            if (containsTopicTerm(TextNormalizer.compact(turn))) {
+                return turn;
+            }
+        }
+        return null;
+    }
+
+    private boolean shouldResolve(String compactQuestion, String rawQuestion) {
+        boolean hasExplicitCue = hasExplicitFollowUpCue(compactQuestion);
+        if (containsTopicTerm(compactQuestion)) {
+            boolean elliptical = compactQuestion.contains("呢")
+                    || compactQuestion.contains("也是")
+                    || compactQuestion.contains("一樣")
+                    || compactQuestion.contains("也要");
+            if (elliptical && compactQuestion.length() <= 12) {
+                return true;
+            }
+            return hasExplicitCue
+                    && compactQuestion.length() <= 10
+                    && !hasSpecificDetail(compactQuestion);
+        }
+        if (hasExplicitCue) {
+            return true;
+        }
+        String stripped = rawQuestion.strip();
+        if (stripped.endsWith("？") || stripped.endsWith("?")) {
+            return compactQuestion.length() <= 16;
+        }
+        if (compactQuestion.endsWith("嗎") || compactQuestion.endsWith("呢") || compactQuestion.endsWith("吧")) {
+            return compactQuestion.length() <= 30;
+        }
+        return false;
+    }
+
+    private boolean hasExplicitFollowUpCue(String compactQuestion) {
+        for (String cue : FOLLOW_UP_CUES) {
+            if (compactQuestion.contains(cue)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasSpecificDetail(String compactQuestion) {
+        for (String cue : List.of("什麼時候", "如何", "怎麼", "哪裡", "去哪", "多少", "多久",
+                "何時", "幾", "哪些", "什麼", "為什麼")) {
+            if (compactQuestion.contains(cue)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean containsTopicTerm(String compactQuestion) {
+        for (String term : TOPIC_TERMS) {
+            if (compactQuestion.contains(term)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isInjection(String compactText) {
+        for (String cue : INJECTION_CUES) {
+            if (compactText.contains(cue)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String cleanText(String text, int maxLength) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String input = text.length() > MAX_CLEAN_INPUT_LENGTH
+                ? text.substring(0, MAX_CLEAN_INPUT_LENGTH)
+                : text;
+        StringBuilder cleaned = new StringBuilder(Math.min(input.length(), maxLength));
+        boolean lastSpace = true;
+        for (int i = 0; i < input.length() && cleaned.length() < maxLength; i++) {
+            char ch = input.charAt(i);
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch) || Character.getType(ch) == Character.FORMAT) {
+                if (!lastSpace) {
+                    cleaned.append(' ');
+                    lastSpace = true;
+                }
+            } else {
+                cleaned.append(ch);
+                lastSpace = false;
+            }
+        }
+        return cleaned.toString().strip();
+    }
+
+    public int cacheSize() {
+        synchronized (cache) {
+            return cache.size();
+        }
     }
 
     public String rewrite(String userQuestion, String source) {

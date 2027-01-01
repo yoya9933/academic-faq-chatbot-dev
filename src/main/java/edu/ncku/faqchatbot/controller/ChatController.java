@@ -22,6 +22,6 @@ public class ChatController {
 
     @PostMapping
     public ResponseEntity<ChatResponse> chat(@Valid @RequestBody ChatRequest request) {
-        return ResponseEntity.ok(chatService.chat(request.message(), request.source()));
+        return ResponseEntity.ok(chatService.chat(request.message(), request.source(), request.history()));
     }
 }

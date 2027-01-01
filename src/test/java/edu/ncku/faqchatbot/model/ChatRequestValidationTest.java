@@ -29,4 +29,19 @@ class ChatRequestValidationTest {
         assertThat(validator.validate(new ChatRequest("休學如何申請？", null))).isNotEmpty();
         assertThat(validator.validate(new ChatRequest("休學如何申請？", "x".repeat(33)))).isNotEmpty();
     }
+
+    @Test
+    void shouldNormalizeNullHistoryAndAllowOversizedHistoryForServiceTruncation() {
+        ChatRequest nullHistory = new ChatRequest("休學如何申請？", "註冊組", null);
+        ChatRequest oversizedHistory = new ChatRequest(
+                "那可以嗎？",
+                "註冊組",
+                java.util.List.of("校".repeat(5000), "", "x".repeat(10_000))
+        );
+
+        assertThat(nullHistory.history()).isEmpty();
+        assertThat(validator.validate(nullHistory)).isEmpty();
+        assertThat(validator.validate(oversizedHistory)).isEmpty();
+        assertThat(oversizedHistory.history()).hasSize(3);
+    }
 }

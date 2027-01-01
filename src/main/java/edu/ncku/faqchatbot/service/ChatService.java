@@ -32,6 +32,8 @@ public class ChatService {
     // See docs/faq-review.md: conflicting policy records are held for manual review.
     private static final Set<String> REVIEW_PENDING_FAQ_IDS = Set.of("Q4", "Q10");
     private static final String UNCERTAIN_REPLY = "不確定，請聯絡系辦";
+    private static final String UNVERIFIED_REPLY =
+            "目前查不到這項說法的可靠依據，請勿採信，並以學校或承辦單位正式公告為準。";
     private static final String POLICY_REVIEW_REPLY =
             "校學士與雙主修／輔系的併行申請規定尚待人工確認，請洽成大彈性學制推動辦公室。";
     private static final int MAX_MESSAGE_LENGTH = 500;
@@ -72,8 +74,18 @@ public class ChatService {
     }
 
     public ChatResponse chat(String message, String source) {
+        return chat(message, source, List.of());
+    }
+
+    public ChatResponse chat(String message, String source, List<String> history) {
         String requestId = UUID.randomUUID().toString().substring(0, 8);
-        log.info("[chat:{}] received source={} messageLength={}", requestId, safeSource(source), safeLength(message));
+        log.info(
+                "[chat:{}] received source={} messageLength={} historySize={}",
+                requestId,
+                safeSource(source),
+                safeLength(message),
+                history == null ? 0 : history.size()
+        );
 
         String sanitizedMessage = sanitizeMessage(message);
         if (sanitizedMessage == null
@@ -85,7 +97,15 @@ public class ChatService {
         if (source == null || !KNOWN_SOURCES.contains(source)) {
             return abstain(UNCERTAIN_REPLY, "UnknownSource");
         }
-        if (requiresPolicyReview(sanitizedMessage, source)) {
+
+        String resolvedMessage = sanitizedMessage;
+        if (history != null && !history.isEmpty()) {
+            String resolved = queryRewriteService.resolveFollowUp(sanitizedMessage, history);
+            if (resolved != null && !resolved.isBlank()) {
+                resolvedMessage = resolved;
+            }
+        }
+        if (requiresPolicyReview(resolvedMessage, source)) {
             return abstain(POLICY_REVIEW_REPLY, "ManualReview");
         }
 
@@ -93,22 +113,34 @@ public class ChatService {
         List<FaqEntry> faqs = faqRepository.findBySource(source).stream()
                 .filter(faq -> faq != null && !REVIEW_PENDING_FAQ_IDS.contains(faq.id()))
                 .toList();
-        // Inspect the original question, before LLM rewriting can insert keywords.
-        if (!faqRelevanceGate.hasEvidence(sanitizedMessage, faqs)) {
+        // Inspect the resolved question before LLM rewriting can insert keywords.
+        FaqRelevanceGate.Decision decision = faqRelevanceGate.evaluate(resolvedMessage, faqs);
+        if (decision == FaqRelevanceGate.Decision.UNVERIFIED_CLAIM) {
+            return abstain(UNVERIFIED_REPLY, "UnverifiedClaim");
+        }
+        if (decision != FaqRelevanceGate.Decision.ACCEPT) {
             return abstain(UNCERTAIN_REPLY, "NoEvidence");
         }
+        if (!resolvedMessage.equals(sanitizedMessage)) {
+            log.info(
+                    "[chat:{}] follow-up resolved originalLength={} resolvedLength={}",
+                    requestId,
+                    safeLength(sanitizedMessage),
+                    safeLength(resolvedMessage)
+            );
+        }
 
-        IntentResponse intentResponse = classifyIntent(sanitizedMessage);
+        IntentResponse intentResponse = classifyIntent(resolvedMessage);
         log.info("[chat:{}] intent={}", requestId, intentResponse.getIntent());
 
-        String retrievalQuery = shouldRewrite(sanitizedMessage)
-                ? queryRewriteService.rewrite(sanitizedMessage, source)
-                : sanitizedMessage;
-        if (!sanitizedMessage.equals(retrievalQuery)) {
+        String retrievalQuery = shouldRewrite(resolvedMessage)
+                ? queryRewriteService.rewrite(resolvedMessage, source)
+                : resolvedMessage;
+        if (!resolvedMessage.equals(retrievalQuery)) {
             log.info(
                     "[chat:{}] query rewrite applied originalLength={} rewrittenLength={}",
                     requestId,
-                    safeLength(sanitizedMessage),
+                    safeLength(resolvedMessage),
                     safeLength(retrievalQuery)
             );
         }
@@ -129,7 +161,7 @@ public class ChatService {
         ));
 
         List<RetrievedFaq> promptMatches = selectPromptMatches(matches, hybridAvailable);
-        String prompt = promptService.buildPrompt(sanitizedMessage, promptMatches);
+        String prompt = promptService.buildPrompt(resolvedMessage, promptMatches);
         String reply;
         try {
             reply = ollamaService.generate(prompt);
@@ -140,7 +172,7 @@ public class ChatService {
         if (reply == null || reply.isBlank() || UNCERTAIN_REPLY.equals(reply.trim())) {
             return abstain(UNCERTAIN_REPLY, "LLMRefusal");
         }
-        reply = applyIntentStrategy(reply, sanitizedMessage, intentResponse);
+        reply = applyIntentStrategy(reply, resolvedMessage, intentResponse);
         log.info("[chat:{}] completed retrievalMethod={} replyLength={}", requestId, retrievalMethod, safeLength(reply));
 
         // Cite only FAQs provided to the answer model, never incidental retrieval matches.

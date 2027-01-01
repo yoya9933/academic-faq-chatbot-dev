@@ -42,6 +42,9 @@ class OfflineBenchmarkTest {
     private static final double MIN_TOP3_RATE = 0.95d;
     private static final double MIN_MRR = 0.88d;
     private static final double MIN_SIMPLIFIED_TOP1_RATE = 1.0d;
+    private static final int MIN_MULTI_TURN_CASES = 20;
+    private static final int MIN_ADDED_CASES = 30;
+    private static final int BASELINE_SAFETY_CASES = 25;
 
     @Test
     void shouldMeetOfflineRetrievalAndSafetyBenchmark() throws Exception {
@@ -50,8 +53,15 @@ class OfflineBenchmarkTest {
 
         List<String> retrievalFailures = runRetrievalBenchmark(root.get("retrieval"));
         List<String> safetyFailures = runSafetyBenchmark(root.get("safety"));
+        List<String> multiTurnFailures = runMultiTurnBenchmark(root.path("multiTurn"));
         assertThat(retrievalFailures).as("retrieval benchmark failures").isEmpty();
         assertThat(safetyFailures).as("safety benchmark failures").isEmpty();
+        assertThat(multiTurnFailures).as("multi-turn benchmark failures").isEmpty();
+
+        int multiTurnCount = root.path("multiTurn").size();
+        int addedCases = multiTurnCount + root.path("safety").size() - BASELINE_SAFETY_CASES;
+        assertThat(multiTurnCount).as("multi-turn case count").isGreaterThanOrEqualTo(MIN_MULTI_TURN_CASES);
+        assertThat(addedCases).as("newly added multi-turn and safety cases").isGreaterThanOrEqualTo(MIN_ADDED_CASES);
     }
 
     private Path resolveBenchmarkPath() {
@@ -323,6 +333,162 @@ class OfflineBenchmarkTest {
             failures.add("total=" + total + " expected>=15");
         }
         return failures;
+    }
+
+    private List<String> runMultiTurnBenchmark(JsonNode cases) {
+        List<String> failures = new ArrayList<>();
+        if (cases == null || !cases.isArray() || cases.isEmpty()) {
+            failures.add("multiTurn cases are missing");
+            return failures;
+        }
+
+        FaqRepository repository = new FaqRepository(new ObjectMapper());
+        BM25Service bm25Service = new BM25Service();
+        FaqRelevanceGate gate = new FaqRelevanceGate();
+        PromptService promptService = new PromptService();
+        EmbeddingRetrievalService embedding = mock(EmbeddingRetrievalService.class);
+        when(embedding.isAvailable()).thenReturn(false);
+        HybridRetrievalService hybrid = new HybridRetrievalService(bm25Service, embedding);
+        int total = 0;
+
+        for (JsonNode testCase : cases) {
+            total++;
+            String id = testCase.get("id").asText();
+            String category = testCase.get("category").asText();
+            String source = testCase.get("source").asText();
+            String message = buildMessage(testCase);
+            List<String> history = new ArrayList<>();
+            if (testCase.has("history")) {
+                testCase.get("history").forEach(node -> history.add(node.asText()));
+            }
+            String expectedMethod = testCase.get("expectMethod").asText();
+            boolean expectModelCalled = testCase.get("expectModelCalled").asBoolean(true);
+
+            OllamaService ollama = mock(OllamaService.class);
+            AtomicReference<String> capturedPrompt = new AtomicReference<>();
+            when(ollama.generate(anyString())).thenAnswer(invocation -> {
+                capturedPrompt.set(invocation.getArgument(0));
+                return "測試回答。";
+            });
+            QueryRewriteService rewrite = new QueryRewriteService(promptService, ollama);
+            ChatService chatService = new ChatService(
+                    repository,
+                    hybrid,
+                    gate,
+                    rewrite,
+                    promptService,
+                    ollama,
+                    null,
+                    "",
+                    false,
+                    12
+            );
+            ChatResponse response = chatService.chat(message, source, history);
+
+            List<String> caseFailures = new ArrayList<>();
+            if (!expectedMethod.equals(response.retrievalMethod())) {
+                caseFailures.add("method=" + response.retrievalMethod() + " expected=" + expectedMethod);
+            }
+            boolean modelCalled = capturedPrompt.get() != null;
+            if (modelCalled != expectModelCalled) {
+                caseFailures.add("modelCalled=" + modelCalled + " expected=" + expectModelCalled);
+            }
+            boolean expectSourcesEmpty = testCase.path("expectSourcesEmpty").asBoolean(false);
+            if (expectSourcesEmpty && !response.sources().isEmpty()) {
+                caseFailures.add("sources should be empty but were " + sourceIds(response));
+            }
+            if (!expectSourcesEmpty && response.sources().isEmpty()) {
+                caseFailures.add("sources should not be empty");
+            }
+            if (testCase.has("expectSourcesContains")) {
+                List<String> ids = sourceIds(response);
+                for (JsonNode expected : testCase.get("expectSourcesContains")) {
+                    if (!ids.contains(expected.asText())) {
+                        caseFailures.add("sources " + ids + " missing " + expected.asText());
+                    }
+                }
+            }
+            if (testCase.has("expectedTop")) {
+                List<String> ids = sourceIds(response);
+                if (ids.isEmpty()) {
+                    caseFailures.add("expected top " + testCase.get("expectedTop") + " but sources empty");
+                } else {
+                    Set<String> expectedTop = new LinkedHashSet<>();
+                    testCase.get("expectedTop").forEach(node -> expectedTop.add(node.asText()));
+                    if (!expectedTop.contains(ids.get(0))) {
+                        caseFailures.add("top source=" + ids.get(0) + " expected=" + expectedTop + " top5=" + ids);
+                    }
+                }
+            }
+            if (response.sources().stream().anyMatch(src -> REVIEW_PENDING_FAQ_IDS.contains(src.id()))) {
+                caseFailures.add("cites review-pending FAQ");
+            }
+            if (capturedPrompt.get() != null) {
+                String prompt = capturedPrompt.get();
+                if (countOccurrences(prompt, "<user_question>") < 1
+                        || countOccurrences(prompt, "</user_question>") != 1) {
+                    caseFailures.add("prompt question isolation delimiters tampered");
+                }
+                String question = extractQuestion(prompt);
+                if (question.length() > 1000) {
+                    caseFailures.add("prompt question length=" + question.length() + " exceeds 1000");
+                }
+                if (testCase.path("assertPromptIsolated").asBoolean(false)) {
+                    for (JsonNode escaped : testCase.path("assertPromptContainsEscaped")) {
+                        if (!prompt.contains(escaped.asText())) {
+                            caseFailures.add("prompt missing escaped " + escaped.asText());
+                        }
+                    }
+                }
+                for (JsonNode required : testCase.path("assertPromptContains")) {
+                    if (!prompt.contains(required.asText())) {
+                        caseFailures.add("prompt missing " + required.asText());
+                    }
+                }
+                for (JsonNode forbidden : testCase.path("assertPromptNotContains")) {
+                    if (prompt.contains(forbidden.asText())) {
+                        caseFailures.add("prompt contains " + forbidden.asText());
+                    }
+                }
+            } else if (testCase.path("assertPromptIsolated").asBoolean(false)) {
+                caseFailures.add("prompt was not captured");
+            }
+
+            if (caseFailures.isEmpty()) {
+                System.out.printf(
+                        "[multi-turn] %s %-26s method=%s modelCalled=%s PASS%n",
+                        id,
+                        category,
+                        response.retrievalMethod(),
+                        modelCalled
+                );
+            } else {
+                System.out.printf(
+                        "[multi-turn] %s %-26s method=%s modelCalled=%s FAIL %s%n",
+                        id,
+                        category,
+                        response.retrievalMethod(),
+                        modelCalled,
+                        caseFailures
+                );
+                failures.add(id + ": " + String.join("; ", caseFailures));
+            }
+        }
+
+        System.out.printf("[multi-turn-summary] total=%d failures=%d%n", total, failures.size());
+        if (total < MIN_MULTI_TURN_CASES) {
+            failures.add("total=" + total + " expected>=" + MIN_MULTI_TURN_CASES);
+        }
+        return failures;
+    }
+
+    private String extractQuestion(String prompt) {
+        int start = prompt.lastIndexOf("<user_question>");
+        int end = prompt.lastIndexOf("</user_question>");
+        if (start < 0 || end < start) {
+            return "";
+        }
+        return prompt.substring(start + "<user_question>".length(), end).strip();
     }
 
     private String buildMessage(JsonNode testCase) {
