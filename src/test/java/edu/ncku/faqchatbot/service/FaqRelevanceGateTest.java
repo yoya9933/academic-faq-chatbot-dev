@@ -58,4 +58,14 @@ class FaqRelevanceGateTest {
         assertThat(gate.hasEvidence("校學士", null)).isFalse();
         assertThat(gate.hasEvidence("校學士", java.util.Arrays.asList((FaqEntry) null))).isFalse();
     }
+
+    @Test
+    void acceptsSimplifiedChineseDomainTerms() {
+        FaqEntry faq = new FaqEntry("Q19", "彈性學制辦公室",
+                "雙學士是否等同於雙主修？", "不同。",
+                List.of("雙主修", "雙學士"), List.of());
+
+        assertThat(gate.hasEvidence("双主修和双学士一样吗？", List.of(faq))).isTrue();
+        assertThat(gate.hasEvidence("双主修是什么？", List.of(faq))).isTrue();
+    }
 }

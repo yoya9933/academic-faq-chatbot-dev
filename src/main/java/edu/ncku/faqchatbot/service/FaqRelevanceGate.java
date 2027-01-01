@@ -67,13 +67,6 @@ public class FaqRelevanceGate {
     }
 
     private String normalize(String text) {
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (Character.isLetterOrDigit(ch)) {
-                result.append(Character.toLowerCase(ch));
-            }
-        }
-        return result.toString();
+        return TextNormalizer.compact(text);
     }
 }

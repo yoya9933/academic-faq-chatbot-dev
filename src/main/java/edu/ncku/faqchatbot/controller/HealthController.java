@@ -27,7 +27,6 @@ public class HealthController {
         return ResponseEntity.status(status).body(Map.of(
                 "service", "ollama",
                 "reachable", reachable,
-                "baseUrl", ollamaService.getBaseUrl(),
                 "model", ollamaService.getModel()
         ));
     }

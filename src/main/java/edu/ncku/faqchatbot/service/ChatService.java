@@ -165,12 +165,13 @@ public class ChatService {
         if (!"彈性學制辦公室".equals(source) || question == null) {
             return false;
         }
-        boolean concernsOtherDegree = question.contains("雙主修") || question.contains("輔系");
-        boolean concernsSchoolBachelor = question.contains("校學士") || question.contains("雙學士") || question.contains("彈性學制");
+        String normalized = TextNormalizer.compact(question);
+        boolean concernsOtherDegree = normalized.contains("雙主修") || normalized.contains("輔系");
+        boolean concernsSchoolBachelor = normalized.contains("校學士") || normalized.contains("雙學士") || normalized.contains("彈性學制");
         boolean comparesDefinitions = List.of("差別", "差異", "等同", "有何不同", "一樣嗎")
-                .stream().anyMatch(question::contains);
+                .stream().anyMatch(normalized::contains);
         boolean concernsApplication = List.of("申請", "放棄", "保留", "維持", "同時", "一起", "並行", "兼修", "資格", "可以", "能否", "能不能")
-                .stream().anyMatch(question::contains);
+                .stream().anyMatch(normalized::contains);
         return concernsOtherDegree && concernsSchoolBachelor && concernsApplication && !comparesDefinitions;
     }
 
@@ -197,7 +198,7 @@ public class ChatService {
             }
             return response;
         } catch (RestClientException exception) {
-            log.warn("[chat] intent classification failed: {}", exception.getMessage());
+            log.warn("[chat] intent classification failed: {}", exception.getClass().getSimpleName());
             return defaultIntentResponse();
         } catch (RuntimeException exception) {
             log.warn("[chat] intent classification failed: {}", exception.getClass().getSimpleName());
@@ -275,7 +276,7 @@ public class ChatService {
         StringBuilder cleaned = new StringBuilder(message.length());
         for (int i = 0; i < message.length(); i++) {
             char ch = message.charAt(i);
-            if (Character.isISOControl(ch) || Character.isWhitespace(ch)) {
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch) || Character.getType(ch) == Character.FORMAT) {
                 cleaned.append(' ');
             } else {
                 cleaned.append(ch);

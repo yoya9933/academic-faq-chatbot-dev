@@ -69,7 +69,7 @@ public class OllamaService {
             restTemplate.getForObject(ollamaTagsUrl, String.class);
             return true;
         } catch (RestClientException exception) {
-            log.warn("Ollama health check failed against {}: {}", baseUrl, exception.getMessage());
+            log.warn("Ollama health check failed: {}", exception.getClass().getSimpleName());
             return false;
         }
     }
@@ -87,7 +87,7 @@ public class OllamaService {
             }
             return ready;
         } catch (IllegalStateException exception) {
-            log.warn("Ollama warm-up failed: {}", exception.getMessage());
+            log.warn("Ollama warm-up failed: {}", exception.getClass().getSimpleName());
             return false;
         }
     }

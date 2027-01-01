@@ -51,7 +51,7 @@ public class HybridRetrievalService {
         try {
             embeddingMatches = embeddingRetrievalService.search(query, faqs, candidateLimit);
         } catch (RuntimeException exception) {
-            log.warn("Embedding retrieval unavailable; falling back to BM25: {}", exception.toString());
+            log.warn("Embedding retrieval unavailable; falling back to BM25: {}", exception.getClass().getSimpleName());
             return new SearchResult(bm25Fallback, "BM25");
         }
         if (embeddingMatches == null || embeddingMatches.isEmpty()) {

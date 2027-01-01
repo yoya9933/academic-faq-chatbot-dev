@@ -2,8 +2,8 @@ package edu.ncku.faqchatbot.service;
 
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class QueryRewriteService {
@@ -12,7 +12,12 @@ public class QueryRewriteService {
     private final OllamaService ollamaService;
     private static final int MAX_CACHE_ENTRIES = 256;
     private static final int MAX_REWRITE_LENGTH = 500;
-    private final Map<RewriteKey, String> cache = new ConcurrentHashMap<>();
+    private final Map<RewriteKey, String> cache = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<RewriteKey, String> eldest) {
+            return size() > MAX_CACHE_ENTRIES;
+        }
+    };
 
     public QueryRewriteService(PromptService promptService, OllamaService ollamaService) {
         this.promptService = promptService;
@@ -21,9 +26,11 @@ public class QueryRewriteService {
 
     public String rewrite(String userQuestion, String source) {
         RewriteKey key = new RewriteKey(source, userQuestion.strip());
-        String cached = cache.get(key);
-        if (cached != null) {
-            return cached;
+        synchronized (cache) {
+            String cached = cache.get(key);
+            if (cached != null) {
+                return cached;
+            }
         }
 
         String prompt = promptService.buildRewritePrompt(userQuestion, source);
@@ -32,12 +39,11 @@ public class QueryRewriteService {
             String normalized = normalizeRewrite(rewritten, userQuestion);
 
             String result = normalized.isBlank() ? userQuestion : normalized;
-            if (cache.size() >= MAX_CACHE_ENTRIES) {
-                cache.clear();
+            synchronized (cache) {
+                cache.put(key, result);
             }
-            cache.put(key, result);
             return result;
-        } catch (IllegalStateException exception) {
+        } catch (RuntimeException exception) {
             return userQuestion;
         }
     }

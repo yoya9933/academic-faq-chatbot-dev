@@ -36,7 +36,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> handleIllegalState(IllegalStateException exception) {
-        log.warn("Request failed: {}", exception.getMessage());
+        log.warn("Request failed: {}", exception.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(Map.of("error", "系統暫時無法完成這次查詢，請稍後再試。"));
     }

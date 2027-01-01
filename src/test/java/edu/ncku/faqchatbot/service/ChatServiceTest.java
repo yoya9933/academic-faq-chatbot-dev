@@ -464,4 +464,34 @@ class ChatServiceTest {
         assertThat(response.sources().getFirst().links().getFirst().label()).isEqualTo("相關連結");
     }
 
+    @Test
+    void shouldHoldPolicyReviewWhenSimplifiedOrFormatCharactersObfuscateQuestion() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        for (String question : List.of(
+                "雙\u200B主修和校學士可以一起申請嗎？",
+                "雙\u202E主修和校學士可以一起申請嗎？",
+                "双主修和校学士可以一起申请吗？")) {
+            var response = service.chat(question, "彈性學制辦公室");
+
+            assertThat(response.retrievalMethod()).isEqualTo("ManualReview");
+            assertThat(response.sources()).isEmpty();
+        }
+        verify(ollamaService, never()).generate(anyString());
+    }
+
+    @Test
+    void shouldRejectFormatOnlyMessageAsInvalidInput() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat("\u200B\uFEFF", "彈性學制辦公室");
+
+        assertThat(response.retrievalMethod()).isEqualTo("InvalidInput");
+        assertThat(response.sources()).isEmpty();
+    }
+
 }

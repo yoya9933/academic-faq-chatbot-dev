@@ -75,4 +75,13 @@ class QueryRewriteServiceTest {
         assertThat(queryRewriteService.rewrite("我今年大四可以申請校學士嗎？", "彈性學制辦公室"))
                 .isEqualTo("我今年大四可以申請校學士嗎？");
     }
+
+    @Test
+    void shouldFallBackOnUnexpectedRuntimeException() {
+        when(ollamaService.generate(anyString())).thenThrow(new IllegalArgumentException("bad response"));
+
+        String rewritten = queryRewriteService.rewrite("已具備雙主修身份可以申請校學士嗎？", "彈性學制辦公室");
+
+        assertThat(rewritten).isEqualTo("已具備雙主修身份可以申請校學士嗎？");
+    }
 }

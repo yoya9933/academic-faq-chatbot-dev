@@ -101,4 +101,42 @@ class BM25ServiceTest {
         assertThat(results).hasSize(1);
         assertThat(results.getFirst().faq().id()).isEqualTo("Q1");
     }
+
+    @Test
+    void shouldMatchSimplifiedChineseQueryAgainstTraditionalFaq() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q0", "彈性學制辦公室", "大一、大二、大三學生可以申請校學士嗎？", "可以。",
+                        List.of("大一", "大二", "大三", "年級", "資格", "校學士"), List.of()),
+                new FaqEntry("Q1", "彈性學制辦公室", "升大四的學生可以申請校學士嗎？", "不行。",
+                        List.of("大四", "年級", "校學士"), List.of())
+        );
+
+        var results = bm25Service.search("校学士申请资格", faqs, 3);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q0");
+    }
+
+    @Test
+    void shouldExpandRelativeGradeQueryForNextYear() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q0", "彈性學制辦公室", "大一、大二、大三學生可以申請校學士嗎？", "可以。",
+                        List.of("申請", "大一", "大二", "大三", "年級", "資格", "校學士"), List.of()),
+                new FaqEntry("Q1", "彈性學制辦公室", "升大四的學生可以申請校學士嗎？", "不行。",
+                        List.of("申請", "大四", "年級", "校學士"), List.of())
+        );
+
+        var results = bm25Service.search("我今年大三，明年可以申請校學士嗎？", faqs, 2);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q1");
+    }
+
+    @Test
+    void shouldNormalizeTokenizationForSimplifiedText() {
+        var tokens = bm25Service.tokenize("校学士");
+
+        assertThat(tokens).contains("校", "學", "士", "校學", "學士");
+        assertThat(tokens).doesNotContain("学");
+    }
 }
