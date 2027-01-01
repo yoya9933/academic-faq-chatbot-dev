@@ -28,6 +28,20 @@ class QueryRewriteFollowUpTest {
     }
 
     @Test
+    void shouldMergeCertificateFeeFollowUpWithSupportedTopicHistory() {
+        String resolved = service.resolveFollowUp("那要多少錢？", List.of("如何申請在學證明？"));
+
+        assertThat(resolved).isEqualTo("那要多少錢？ 如何申請在學證明？");
+    }
+
+    @Test
+    void shouldMergeGraduateAssistantshipFollowUpWithSupportedTopicHistory() {
+        String resolved = service.resolveFollowUp("那兼職可以領嗎？", List.of("研究生獎助學金如何申請？"));
+
+        assertThat(resolved).isEqualTo("那兼職可以領嗎？ 研究生獎助學金如何申請？");
+    }
+
+    @Test
     void shouldNotMergeTopicSwitchThatHasSpecificDetail() {
         String current = "那休學怎麼申請？";
 

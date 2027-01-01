@@ -43,6 +43,22 @@ class FaqRelevanceGateDecisionTest {
                     "依體育室公告提出申請。",
                     List.of("獎學金", "高中生"),
                     List.of()
+            ),
+            new FaqEntry(
+                    "CID-024",
+                    "課務組",
+                    "學位考試篇有哪些資訊？",
+                    "遇颱風、豪雨等停班停課或考試時間衝突時，研究生得申請學位考試視訊考試。",
+                    List.of("學位考試篇", "視訊考試", "颱風", "停課"),
+                    List.of()
+            ),
+            new FaqEntry(
+                    "Q2",
+                    "彈性學制辦公室",
+                    "申請校學士審查會考量成績嗎？申請校學士需要準備哪些文件？",
+                    "沒有設定成績門檻，也沒有 GPA 限制。",
+                    List.of("申請", "文件", "準備", "審查", "成績", "GPA"),
+                    List.of()
             )
     );
 
@@ -63,10 +79,24 @@ class FaqRelevanceGateDecisionTest {
     }
 
     @Test
+    void acceptsAcademicQuestionMentioningWeatherWhenFaqSupportsIt() {
+        assertThat(gate.evaluate("颱風停課時，學位考試可以用視訊嗎？", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.ACCEPT);
+    }
+
+    @Test
+    void acceptsStudentReportedNumberWhenFaqAnswersEligibility() {
+        assertThat(gate.evaluate("我的 GPA 是 2.8，可以申請校學士嗎？", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.ACCEPT);
+    }
+
+    @Test
     void returnsNoEvidenceForOutOfScopeQuestionEvenWhenDomainTermPresent() {
         assertThat(gate.evaluate("校學士附近的牛肉湯哪家好吃？", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.NO_EVIDENCE);
         assertThat(gate.evaluate("明天會下雨嗎？", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.NO_EVIDENCE);
+        assertThat(gate.evaluate("那明天會下雨嗎？ 校學士如何申請？", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.NO_EVIDENCE);
         assertThat(gate.evaluate("", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.NO_EVIDENCE);

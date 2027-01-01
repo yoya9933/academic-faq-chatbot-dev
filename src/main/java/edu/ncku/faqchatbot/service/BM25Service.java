@@ -19,6 +19,7 @@ public class BM25Service {
     private static final double K1 = 1.5d;
     private static final double B = 0.75d;
     private static final int MAX_QUERY_CHARS = 1000;
+    private static final String GRADE_CLAUSE_DELIMITERS = "，,。.！!？?；;：:\n";
 
     public List<RetrievedFaq> search(String query, List<FaqEntry> faqs, int limit) {
         if (query == null || query.isBlank() || faqs == null || faqs.isEmpty() || limit <= 0) {
@@ -208,7 +209,7 @@ public class BM25Service {
             String[] gradePairs = {"大一|大二", "大二|大三", "大三|大四"};
             for (String pair : gradePairs) {
                 String[] grades = pair.split("\\|");
-                if (normalizedQuery.contains(grades[0]) && question.contains(grades[1])) {
+                if (hasCurrentGrade(normalizedQuery, grades[0]) && question.contains(grades[1])) {
                     return score * 2.0d;
                 }
             }
@@ -270,6 +271,29 @@ public class BM25Service {
         }
 
         return score;
+    }
+
+    private boolean hasCurrentGrade(String query, String grade) {
+        int from = 0;
+        while (from < query.length()) {
+            int index = query.indexOf(grade, from);
+            if (index < 0) {
+                return false;
+            }
+            int clauseStart = 0;
+            for (int i = index - 1; i >= 0; i--) {
+                if (GRADE_CLAUSE_DELIMITERS.indexOf(query.charAt(i)) >= 0) {
+                    clauseStart = i + 1;
+                    break;
+                }
+            }
+            String context = query.substring(clauseStart, index);
+            if (!context.contains("明年") && !context.contains("後年")) {
+                return true;
+            }
+            from = index + grade.length();
+        }
+        return false;
     }
 
     private boolean isGradeRangeQuery(String normalizedQuery) {
