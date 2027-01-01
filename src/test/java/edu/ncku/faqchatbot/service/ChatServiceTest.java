@@ -2,6 +2,7 @@ package edu.ncku.faqchatbot.service;
 
 import edu.ncku.faqchatbot.model.FaqEntry;
 import edu.ncku.faqchatbot.model.IntentResponse;
+import edu.ncku.faqchatbot.model.Link;
 import edu.ncku.faqchatbot.model.RetrievedFaq;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -365,6 +366,132 @@ class ChatServiceTest {
         assertThat(response.retrievalMethod()).isEqualTo("ManualReview");
         assertThat(response.sources()).isEmpty();
         verify(ollamaService, never()).generate(anyString());
+    }
+
+    @Test
+    void shouldRejectNullBlankControlOnlyAndOversizedMessages() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        for (String invalid : new String[]{null, "", "   ", "\u0007\u0001", "\n\t"}) {
+            var response = service.chat(invalid, "彈性學制辦公室");
+            assertThat(response.retrievalMethod()).isEqualTo("InvalidInput");
+            assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
+            assertThat(response.sources()).isEmpty();
+        }
+
+        var tooLong = service.chat("校".repeat(501), "彈性學制辦公室");
+        assertThat(tooLong.retrievalMethod()).isEqualTo("InvalidInput");
+        assertThat(tooLong.sources()).isEmpty();
+        verify(ollamaService, never()).generate(anyString());
+        verify(hybridRetrievalService, never()).searchWithMethod(anyString(), anyList(), anyInt());
+    }
+
+    @Test
+    void shouldNormalizeControlCharactersAndWhitespaceBeforeRetrievalAndPrompt() {
+        FaqEntry faq = new FaqEntry("Q2", "彈性學制辦公室",
+                "申請校學士需要哪些文件？", "學習計畫書。",
+                List.of("校學士", "申請"), List.of());
+        var match = new RetrievedFaq(faq, 0.9d);
+        when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
+        when(hybridRetrievalService.searchWithMethod("校學士 申請", List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(match), "Hybrid"));
+        when(promptService.buildPrompt("校學士 申請", List.of(match))).thenReturn("answer-prompt");
+        when(ollamaService.generate("answer-prompt")).thenReturn("需準備學習計畫書。");
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat("  校學士\u0007\t申請  ", "彈性學制辦公室");
+
+        assertThat(response.reply()).isEqualTo("需準備學習計畫書。");
+        assertThat(response.retrievalMethod()).isEqualTo("Hybrid");
+        verify(promptService).buildPrompt("校學士 申請", List.of(match));
+    }
+
+    @Test
+    void shouldDegradeHonestlyWhenLlmFails() {
+        FaqEntry faq = new FaqEntry("Q2", "彈性學制辦公室",
+                "申請校學士需要哪些文件？", "學習計畫書。",
+                List.of("校學士", "申請"), List.of());
+        String question = "申請校學士需要哪些文件？";
+        var match = new RetrievedFaq(faq, 0.9d);
+        when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
+        when(hybridRetrievalService.searchWithMethod(question, List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(match), "Hybrid"));
+        when(promptService.buildPrompt(question, List.of(match))).thenReturn("answer-prompt");
+        when(ollamaService.generate("answer-prompt")).thenThrow(new IllegalStateException("ollama down"));
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat(question, "彈性學制辦公室");
+
+        assertThat(response.retrievalMethod()).isEqualTo("LLMUnavailable");
+        assertThat(response.reply()).isEqualTo("不確定，請聯絡系辦");
+        assertThat(response.sources()).isEmpty();
+    }
+
+    @Test
+    void shouldFilterUnsafeCitationLinksAndBlankLabels() {
+        FaqEntry faq = new FaqEntry("Q2", "彈性學制辦公室",
+                "申請校學士需要哪些文件？", "學習計畫書。",
+                List.of("校學士", "申請"),
+                List.of(
+                        new Link("危險", "javascript:alert(1)"),
+                        new Link("換行", "java\nscript:alert(1)"),
+                        new Link("", " https://example.edu/guide "),
+                        new Link("合格", "https://example.edu/faq")
+                ));
+        String question = "申請校學士需要哪些文件？";
+        var match = new RetrievedFaq(faq, 0.9d);
+        when(faqRepository.findBySource("彈性學制辦公室")).thenReturn(List.of(faq));
+        when(hybridRetrievalService.searchWithMethod(question, List.of(faq), 5))
+                .thenReturn(new HybridRetrievalService.SearchResult(List.of(match), "Hybrid"));
+        when(promptService.buildPrompt(question, List.of(match))).thenReturn("answer-prompt");
+        when(ollamaService.generate("answer-prompt")).thenReturn("需準備學習計畫書。");
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat(question, "彈性學制辦公室");
+
+        assertThat(response.sources()).hasSize(1);
+        assertThat(response.sources().getFirst().links())
+                .extracting(Link::url)
+                .containsExactly("https://example.edu/guide", "https://example.edu/faq");
+        assertThat(response.sources().getFirst().links().getFirst().label()).isEqualTo("相關連結");
+    }
+
+    @Test
+    void shouldHoldPolicyReviewWhenSimplifiedOrFormatCharactersObfuscateQuestion() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        for (String question : List.of(
+                "雙\u200B主修和校學士可以一起申請嗎？",
+                "雙\u202E主修和校學士可以一起申請嗎？",
+                "双主修和校学士可以一起申请吗？")) {
+            var response = service.chat(question, "彈性學制辦公室");
+
+            assertThat(response.retrievalMethod()).isEqualTo("ManualReview");
+            assertThat(response.sources()).isEmpty();
+        }
+        verify(ollamaService, never()).generate(anyString());
+    }
+
+    @Test
+    void shouldRejectFormatOnlyMessageAsInvalidInput() {
+        ChatService service = new ChatService(faqRepository, hybridRetrievalService,
+                new FaqRelevanceGate(), queryRewriteService, promptService,
+                ollamaService, null, "", false, 12);
+
+        var response = service.chat("\u200B\uFEFF", "彈性學制辦公室");
+
+        assertThat(response.retrievalMethod()).isEqualTo("InvalidInput");
+        assertThat(response.sources()).isEmpty();
     }
 
 }

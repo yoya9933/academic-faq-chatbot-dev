@@ -50,4 +50,108 @@ class BM25ServiceTest {
         assertThat(results).isNotEmpty();
         assertThat(results.getFirst().faq().id()).isEqualTo("REG-Q12");
     }
+
+    @Test
+    void shouldReturnEmptyForNullBlankOrInvalidRequests() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q1", "註冊組", "如何申請休學？", "填寫申請表。", List.of("休學"), List.of())
+        );
+
+        assertThat(bm25Service.search(null, faqs, 5)).isEmpty();
+        assertThat(bm25Service.search("   ", faqs, 5)).isEmpty();
+        assertThat(bm25Service.search("\u0000\u0007", faqs, 5)).isEmpty();
+        assertThat(bm25Service.search("休學", null, 5)).isEmpty();
+        assertThat(bm25Service.search("休學", List.of(), 5)).isEmpty();
+        assertThat(bm25Service.search("休學", faqs, 0)).isEmpty();
+        assertThat(bm25Service.search("休學", java.util.Arrays.asList((FaqEntry) null), 5)).isEmpty();
+    }
+
+    @Test
+    void shouldTolerateMissingFieldsAndMixedCaseEnglishTokens() {
+        List<FaqEntry> faqs = java.util.Arrays.asList(
+                null,
+                new FaqEntry("Q1", "彈性學制辦公室", "校學士會看 GPA 嗎？", null, null, null),
+                new FaqEntry("Q2", "彈性學制辦公室", "GPA 審查標準", "至少 2.0。", List.of("GPA", "審查"), List.of())
+        );
+
+        var results = bm25Service.search("gpa 審查", faqs, 5);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q2");
+    }
+
+    @Test
+    void shouldTokenizeChineseBigramsAndLatinSeparately() {
+        var tokens = bm25Service.tokenize("休學 ABC，休學");
+
+        assertThat(tokens).contains("休", "學", "休學", "abc");
+        assertThat(bm25Service.tokenize(null)).isEmpty();
+        assertThat(bm25Service.tokenize("")).isEmpty();
+    }
+
+    @Test
+    void shouldHandleVeryLongQueriesWithoutFailing() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q1", "註冊組", "休學應如何申請？", "填寫申請表。", List.of("休學", "申請"), List.of())
+        );
+        String longQuery = "休學".repeat(3000);
+
+        var results = bm25Service.search(longQuery, faqs, 3);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q1");
+    }
+
+    @Test
+    void shouldMatchSimplifiedChineseQueryAgainstTraditionalFaq() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q0", "彈性學制辦公室", "大一、大二、大三學生可以申請校學士嗎？", "可以。",
+                        List.of("大一", "大二", "大三", "年級", "資格", "校學士"), List.of()),
+                new FaqEntry("Q1", "彈性學制辦公室", "升大四的學生可以申請校學士嗎？", "不行。",
+                        List.of("大四", "年級", "校學士"), List.of())
+        );
+
+        var results = bm25Service.search("校学士申请资格", faqs, 3);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q0");
+    }
+
+    @Test
+    void shouldExpandRelativeGradeQueryForNextYear() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q0", "彈性學制辦公室", "大一、大二、大三學生可以申請校學士嗎？", "可以。",
+                        List.of("申請", "大一", "大二", "大三", "年級", "資格", "校學士"), List.of()),
+                new FaqEntry("Q1", "彈性學制辦公室", "升大四的學生可以申請校學士嗎？", "不行。",
+                        List.of("申請", "大四", "年級", "校學士"), List.of())
+        );
+
+        var results = bm25Service.search("我今年大三，明年可以申請校學士嗎？", faqs, 2);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q1");
+    }
+
+    @Test
+    void shouldNotAdvanceGradeAlreadyQualifiedByNextYear() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q0", "彈性學制辦公室", "大一、大二、大三學生可以申請校學士嗎？", "可以。",
+                        List.of("申請", "大一", "大二", "大三", "年級", "資格", "校學士"), List.of()),
+                new FaqEntry("Q1", "彈性學制辦公室", "升大四的學生可以申請校學士嗎？", "不行。",
+                        List.of("申請", "大四", "年級", "校學士"), List.of())
+        );
+
+        var results = bm25Service.search("我明年大三，可以申請校學士嗎？", faqs, 2);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q0");
+    }
+
+    @Test
+    void shouldNormalizeTokenizationForSimplifiedText() {
+        var tokens = bm25Service.tokenize("校学士");
+
+        assertThat(tokens).contains("校", "學", "士", "校學", "學士");
+        assertThat(tokens).doesNotContain("学");
+    }
 }

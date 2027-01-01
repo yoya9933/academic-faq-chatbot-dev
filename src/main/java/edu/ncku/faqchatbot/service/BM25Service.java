@@ -18,14 +18,29 @@ public class BM25Service {
 
     private static final double K1 = 1.5d;
     private static final double B = 0.75d;
+    private static final int MAX_QUERY_CHARS = 1000;
+    private static final String GRADE_CLAUSE_DELIMITERS = "，,。.！!？?；;：:\n";
 
     public List<RetrievedFaq> search(String query, List<FaqEntry> faqs, int limit) {
-        List<String> queryTokens = tokenize(query);
+        if (query == null || query.isBlank() || faqs == null || faqs.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+
+        List<FaqEntry> candidates = faqs.stream()
+                .filter(Objects::nonNull)
+                .toList();
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+
+        String boundedQuery = query.length() > MAX_QUERY_CHARS ? query.substring(0, MAX_QUERY_CHARS) : query;
+        String normalizedQuery = TextNormalizer.normalize(boundedQuery);
+        List<String> queryTokens = tokenize(expandQuery(normalizedQuery));
         if (queryTokens.isEmpty()) {
             return List.of();
         }
 
-        List<List<String>> docTokens = faqs.stream()
+        List<List<String>> docTokens = candidates.stream()
                 .map(this::toDocumentText)
                 .map(this::tokenize)
                 .toList();
@@ -34,15 +49,18 @@ public class BM25Service {
                 .mapToInt(List::size)
                 .average()
                 .orElse(1.0d);
+        if (averageLength <= 0.0d) {
+            averageLength = 1.0d;
+        }
 
         Map<String, Integer> documentFrequencies = buildDocumentFrequencies(docTokens);
         List<RetrievedFaq> ranked = new ArrayList<>();
 
-        for (int i = 0; i < faqs.size(); i++) {
-            double score = score(queryTokens, docTokens.get(i), documentFrequencies, faqs.size(), averageLength);
-            score = applyIntentAdjustments(query, faqs.get(i), score);
+        for (int i = 0; i < candidates.size(); i++) {
+            double score = score(queryTokens, docTokens.get(i), documentFrequencies, candidates.size(), averageLength);
+            score = applyIntentAdjustments(normalizedQuery, candidates.get(i), score);
             if (score > 0.0d) {
-                ranked.add(new RetrievedFaq(faqs.get(i), score));
+                ranked.add(new RetrievedFaq(candidates.get(i), score));
             }
         }
 
@@ -53,11 +71,15 @@ public class BM25Service {
     }
 
     public List<String> tokenize(String text) {
+        if (text == null || text.isEmpty()) {
+            return List.of();
+        }
+        String normalized = TextNormalizer.normalize(text);
         List<String> tokens = new ArrayList<>();
         StringBuilder latinBuffer = new StringBuilder();
 
-        for (char ch : text.toCharArray()) {
-            if (Character.isWhitespace(ch) || isPunctuation(ch)) {
+        for (char ch : normalized.toCharArray()) {
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch) || isPunctuation(ch)) {
                 flushLatinBuffer(tokens, latinBuffer);
                 continue;
             }
@@ -72,8 +94,32 @@ public class BM25Service {
         }
 
         flushLatinBuffer(tokens, latinBuffer);
-        addChineseNgrams(text, tokens);
+        addChineseNgrams(normalized, tokens);
         return tokens;
+    }
+
+    private String expandQuery(String normalizedQuery) {
+        String compact = normalizedQuery.replaceAll("\\s+", "");
+        StringBuilder expanded = new StringBuilder(normalizedQuery);
+        if (containsAny(compact, "不見", "弄丟", "丟了", "找不到", "遺失")) {
+            expanded.append(" 遺失");
+            if (compact.contains("學生證") || compact.contains("證件") || compact.contains("卡片")) {
+                expanded.append(" 掛失");
+            }
+        }
+        if (containsAny(compact, "什麼時候", "甚麼時候", "何時", "幾時", "啥時")) {
+            expanded.append(" 何時");
+        }
+        return expanded.toString();
+    }
+
+    private boolean containsAny(String text, String... terms) {
+        for (String term : terms) {
+            if (text.contains(term)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private double score(
@@ -118,17 +164,23 @@ public class BM25Service {
     }
 
     private String toDocumentText(FaqEntry faq) {
-        String keywordText = String.join(" ", faq.keywords());
+        String question = faq.question() == null ? "" : faq.question();
+        String answer = faq.answer() == null ? "" : faq.answer();
+        String keywordText = faq.keywords() == null
+                ? ""
+                : faq.keywords().stream()
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.joining(" "));
         return String.format(
                 Locale.ROOT,
                 "%s %s %s %s %s %s %s",
-                faq.question(),
-                faq.question(),
-                faq.question(),
+                question,
+                question,
+                question,
                 keywordText,
                 keywordText,
                 keywordText,
-                faq.answer()
+                answer
         );
     }
 
@@ -138,8 +190,10 @@ public class BM25Service {
         }
 
         String normalizedQuery = normalize(query);
-        String question = normalize(faq.question());
-        String keywordText = normalize(String.join(" ", faq.keywords()));
+        String question = normalize(faq.question() == null ? "" : faq.question());
+        String keywordText = normalize(faq.keywords() == null
+                ? ""
+                : faq.keywords().stream().filter(Objects::nonNull).collect(Collectors.joining(" ")));
 
         if (isGeneralLeaveOfAbsenceQuery(normalizedQuery)
                 && (question.contains("繼續休學") || keywordText.contains("繼續休學") || question.contains("目前休學中"))) {
@@ -151,7 +205,100 @@ public class BM25Service {
             return score * 1.5d;
         }
 
+        if (normalizedQuery.contains("明年")) {
+            String[] gradePairs = {"大一|大二", "大二|大三", "大三|大四"};
+            for (String pair : gradePairs) {
+                String[] grades = pair.split("\\|");
+                if (hasCurrentGrade(normalizedQuery, grades[0]) && question.contains(grades[1])) {
+                    return score * 2.0d;
+                }
+            }
+        }
+
+        if (isGradeRangeQuery(normalizedQuery) && question.contains("大一") && question.contains("大三")) {
+            return score * 2.0d;
+        }
+
+        if (normalizedQuery.contains("轉系")
+                && containsAny(normalizedQuery, "什麼時候", "甚麼時候", "何時", "幾時", "時間")) {
+            if (question.contains("何時") || question.contains("辦理") || keywordText.contains("行事曆")) {
+                return score * 1.8d;
+            }
+            if (question.contains("已核准") || question.contains("學號")) {
+                return score * 0.7d;
+            }
+        }
+
+        if (normalizedQuery.contains("校學士")
+                && containsAny(normalizedQuery, "是什麼", "什麼是")
+                && normalizedQuery.contains("申請")
+                && !containsAny(normalizedQuery, "差別", "差異", "不同", "比較", "一樣")
+                && question.contains("大一") && question.contains("大三") && question.contains("申請")) {
+            return score * 1.8d;
+        }
+
+        String lowerQuery = normalizedQuery.toLowerCase(Locale.ROOT);
+        if (normalizedQuery.contains("校學士")
+                && (normalizedQuery.contains("成績") || lowerQuery.contains("gpa"))
+                && (question.contains("成績") || keywordText.contains("成績")
+                        || question.contains("gpa") || keywordText.contains("gpa"))) {
+            return score * 2.0d;
+        }
+
+        if (normalizedQuery.contains("大四")
+                && normalizedQuery.contains("校學士")
+                && normalizedQuery.contains("申請")) {
+            if (question.contains("大四")) {
+                return score * 2.2d;
+            }
+            if (question.contains("大一") && question.contains("大二") && question.contains("大三")) {
+                return score * 0.6d;
+            }
+        }
+
+        if (normalizedQuery.contains("學位名稱")) {
+            if (question.contains("學位名稱")) {
+                return score * 2.0d;
+            }
+            if (question.contains("畢業證書")) {
+                return score * 0.7d;
+            }
+        }
+
+        if (normalizedQuery.contains("獎勵優秀高中生就讀獎學金")
+                && question.contains("獎勵優秀高中生就讀獎學金")) {
+            return score * 2.0d;
+        }
+
         return score;
+    }
+
+    private boolean hasCurrentGrade(String query, String grade) {
+        int from = 0;
+        while (from < query.length()) {
+            int index = query.indexOf(grade, from);
+            if (index < 0) {
+                return false;
+            }
+            int clauseStart = 0;
+            for (int i = index - 1; i >= 0; i--) {
+                if (GRADE_CLAUSE_DELIMITERS.indexOf(query.charAt(i)) >= 0) {
+                    clauseStart = i + 1;
+                    break;
+                }
+            }
+            String context = query.substring(clauseStart, index);
+            if (!context.contains("明年") && !context.contains("後年")) {
+                return true;
+            }
+            from = index + grade.length();
+        }
+        return false;
+    }
+
+    private boolean isGradeRangeQuery(String normalizedQuery) {
+        return normalizedQuery.contains("年級")
+                && containsAny(normalizedQuery, "什麼", "哪些", "哪個", "哪幾", "幾個", "幾年");
     }
 
     private boolean isGeneralLeaveOfAbsenceQuery(String normalizedQuery) {
@@ -164,7 +311,7 @@ public class BM25Service {
     }
 
     private String normalize(String text) {
-        return text == null ? "" : text.replaceAll("\\s+", "");
+        return text == null ? "" : TextNormalizer.normalize(text).replaceAll("\\s+", "");
     }
 
     private void addChineseNgrams(String text, List<String> tokens) {
