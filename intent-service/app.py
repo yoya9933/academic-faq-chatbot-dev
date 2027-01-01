@@ -18,7 +18,7 @@ app = FastAPI(title="intent-service")
 
 
 class IntentRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
+    question: str = Field(min_length=1, max_length=1000)
     student_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("question")

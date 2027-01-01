@@ -29,6 +29,14 @@ class FaqRelevanceGateDecisionTest {
                     List.of()
             ),
             new FaqEntry(
+                    "REG-Q13",
+                    "註冊組",
+                    "學期中辦理休學，該學期成績如何計算？",
+                    "該學期的選課（含彈性密集課程）或成績紀錄皆取消，不列入成績計算。",
+                    List.of("休學", "成績計算", "選課取消", "學期成績", "彈性密集課程"),
+                    List.of()
+            ),
+            new FaqEntry(
                     "PE-Q1",
                     "體育室",
                     "獎勵優秀高中生就讀獎學金如何申請？",
@@ -43,6 +51,14 @@ class FaqRelevanceGateDecisionTest {
         assertThat(gate.evaluate("大三可以申請校學士嗎？", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.ACCEPT);
         assertThat(gate.evaluate("休學要怎麼申請？", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.ACCEPT);
+    }
+
+    @Test
+    void acceptsSupportedCancellationQuestionFromFaq() {
+        assertThat(gate.evaluate("休學後，該學期的選課和成績會取消嗎？", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.ACCEPT);
+        assertThat(gate.evaluate("休學後成績會取消嗎？", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.ACCEPT);
     }
 
@@ -67,6 +83,10 @@ class FaqRelevanceGateDecisionTest {
     @Test
     void returnsUnverifiedClaimForRumourCueAndUnknownQuotedPhrase() {
         assertThat(gate.evaluate("聽說校學士已經取消申請門檻了", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.UNVERIFIED_CLAIM);
+        assertThat(gate.evaluate("校學士已經取消申請門檻了", faqs))
+                .isEqualTo(FaqRelevanceGate.Decision.UNVERIFIED_CLAIM);
+        assertThat(gate.evaluate("學校已經取消休學申請規定了", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.UNVERIFIED_CLAIM);
         assertThat(gate.evaluate("校學士有所謂「保證錄取」嗎？", faqs))
                 .isEqualTo(FaqRelevanceGate.Decision.UNVERIFIED_CLAIM);

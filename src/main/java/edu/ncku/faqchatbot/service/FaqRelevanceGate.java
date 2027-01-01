@@ -47,9 +47,10 @@ public class FaqRelevanceGate {
             "聽說", "據說", "有人說", "網路上說", "網路說", "網路盛傳", "網路傳言",
             "網路消息", "傳聞", "爆料", "內幕", "小道消息", "可靠消息", "朋友說",
             "同學說", "教授說", "老師說", "新聞說", "最新規定", "新規定", "新政策",
-            "新制度", "新辦法", "偷偷改", "改成", "改為", "調高", "調降", "取消",
+            "新制度", "新辦法", "偷偷改", "改成", "改為", "調高", "調降",
             "草案", "明年上路", "下學期上路", "學校宣布", "教育部宣布"
     );
+    private static final String CANCELLATION_CUE = "取消";
     private static final List<String> SCHOLARSHIP_SUFFIXES = List.of("獎助學金", "獎學金", "助學金");
     private static final List<String> GENERIC_SCHOLARSHIP_PREFIXES = List.of(
             "校學士", "雙主修", "雙學士", "輔系", "彈性學制", "大學部", "研究所", "研究生",
@@ -120,6 +121,10 @@ public class FaqRelevanceGate {
             if (compactQuery.contains(cue)) {
                 return true;
             }
+        }
+
+        if (compactQuery.contains(CANCELLATION_CUE) && !hasSupportedCancellationClaim(compactQuery, faqs)) {
+            return true;
         }
 
         Set<String> corpusNumbers = new HashSet<>();
@@ -199,18 +204,58 @@ public class FaqRelevanceGate {
         return "";
     }
 
+    private boolean hasSupportedCancellationClaim(String compactQuery, List<FaqEntry> faqs) {
+        for (FaqEntry faq : faqs) {
+            if (faq == null) {
+                continue;
+            }
+            String searchable = normalize(faqText(faq));
+            if (!searchable.contains(CANCELLATION_CUE)) {
+                continue;
+            }
+            if (hasCancellationEvidence(compactQuery, searchable)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasCancellationEvidence(String query, String searchable) {
+        Set<String> matched = new HashSet<>();
+        for (String term : DOMAIN_TERMS) {
+            if (query.contains(term) && searchable.contains(term)) {
+                matched.add(term);
+            }
+        }
+        for (int i = 0; i < query.length() - 1; i++) {
+            String term = query.substring(i, i + 2);
+            if (CANCELLATION_CUE.equals(term) || GENERIC_BIGRAMS.contains(term)) {
+                continue;
+            }
+            if (searchable.contains(term)) {
+                matched.add(term);
+                if (matched.size() >= 2) {
+                    return true;
+                }
+            }
+        }
+        return matched.size() >= 2;
+    }
+
     private String corpusText(List<FaqEntry> faqs) {
         return faqs.stream()
                 .filter(Objects::nonNull)
-                .map(faq -> {
-                    String keywords = faq.keywords() == null
-                            ? ""
-                            : faq.keywords().stream()
-                                    .filter(Objects::nonNull)
-                                    .collect(Collectors.joining(" "));
-                    return nullToEmpty(faq.question()) + " " + keywords + " " + nullToEmpty(faq.answer());
-                })
+                .map(this::faqText)
                 .collect(Collectors.joining(" "));
+    }
+
+    private String faqText(FaqEntry faq) {
+        String keywords = faq.keywords() == null
+                ? ""
+                : faq.keywords().stream()
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.joining(" "));
+        return nullToEmpty(faq.question()) + " " + keywords + " " + nullToEmpty(faq.answer());
     }
 
     private String nullToEmpty(String value) {

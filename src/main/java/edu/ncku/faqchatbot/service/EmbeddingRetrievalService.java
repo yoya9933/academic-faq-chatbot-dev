@@ -9,13 +9,19 @@ import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import edu.ncku.faqchatbot.model.FaqEntry;
 import edu.ncku.faqchatbot.model.RetrievedFaq;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,11 +33,14 @@ public class EmbeddingRetrievalService {
     private final FaqRepository faqRepository;
     private final OllamaEmbeddingModel embeddingModel;
     private final long retryCooldownMillis;
+    private final Executor indexRebuildExecutor;
+    private final AtomicBoolean indexRebuildInProgress = new AtomicBoolean(false);
     private final Object indexLock = new Object();
     private volatile InMemoryEmbeddingStore<TextSegment> store;
     private volatile boolean available = false;
     private volatile long nextRetryAtMillis = 0L;
 
+    @Autowired
     public EmbeddingRetrievalService(
             FaqRepository faqRepository,
             @Value("${ollama.base-url}") String baseUrl,
@@ -48,15 +57,40 @@ public class EmbeddingRetrievalService {
     }
 
     EmbeddingRetrievalService(FaqRepository faqRepository, OllamaEmbeddingModel embeddingModel, long retryCooldownMillis) {
+        this(faqRepository, embeddingModel, retryCooldownMillis, newIndexRebuildExecutor());
+    }
+
+    EmbeddingRetrievalService(
+            FaqRepository faqRepository,
+            OllamaEmbeddingModel embeddingModel,
+            long retryCooldownMillis,
+            Executor indexRebuildExecutor
+    ) {
         this.faqRepository = faqRepository;
         this.embeddingModel = embeddingModel;
         this.retryCooldownMillis = Math.max(0L, retryCooldownMillis);
+        this.indexRebuildExecutor = indexRebuildExecutor;
+    }
+
+    private static ExecutorService newIndexRebuildExecutor() {
+        return Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "embedding-index-rebuild");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     @PostConstruct
     void index() {
         synchronized (indexLock) {
             indexLocked();
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        if (indexRebuildExecutor instanceof ExecutorService executorService) {
+            executorService.shutdownNow();
         }
     }
 
@@ -89,15 +123,31 @@ public class EmbeddingRetrievalService {
         if (System.currentTimeMillis() < nextRetryAtMillis) {
             return false;
         }
-        synchronized (indexLock) {
-            if (available) {
-                return true;
-            }
-            if (System.currentTimeMillis() < nextRetryAtMillis) {
-                return false;
-            }
-            indexLocked();
-            return available;
+        scheduleIndexRebuild();
+        return false;
+    }
+
+    private void scheduleIndexRebuild() {
+        if (!indexRebuildInProgress.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            indexRebuildExecutor.execute(() -> {
+                try {
+                    synchronized (indexLock) {
+                        indexLocked();
+                    }
+                } catch (RuntimeException exception) {
+                    nextRetryAtMillis = System.currentTimeMillis() + retryCooldownMillis;
+                    log.warn("Background embedding index rebuild failed: {}", exception.getClass().getSimpleName());
+                } finally {
+                    indexRebuildInProgress.set(false);
+                }
+            });
+        } catch (RuntimeException exception) {
+            indexRebuildInProgress.set(false);
+            nextRetryAtMillis = System.currentTimeMillis() + retryCooldownMillis;
+            log.warn("Could not schedule embedding index rebuild: {}", exception.getClass().getSimpleName());
         }
     }
 
