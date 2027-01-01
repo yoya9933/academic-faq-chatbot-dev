@@ -50,4 +50,55 @@ class BM25ServiceTest {
         assertThat(results).isNotEmpty();
         assertThat(results.getFirst().faq().id()).isEqualTo("REG-Q12");
     }
+
+    @Test
+    void shouldReturnEmptyForNullBlankOrInvalidRequests() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q1", "註冊組", "如何申請休學？", "填寫申請表。", List.of("休學"), List.of())
+        );
+
+        assertThat(bm25Service.search(null, faqs, 5)).isEmpty();
+        assertThat(bm25Service.search("   ", faqs, 5)).isEmpty();
+        assertThat(bm25Service.search("\u0000\u0007", faqs, 5)).isEmpty();
+        assertThat(bm25Service.search("休學", null, 5)).isEmpty();
+        assertThat(bm25Service.search("休學", List.of(), 5)).isEmpty();
+        assertThat(bm25Service.search("休學", faqs, 0)).isEmpty();
+        assertThat(bm25Service.search("休學", java.util.Arrays.asList((FaqEntry) null), 5)).isEmpty();
+    }
+
+    @Test
+    void shouldTolerateMissingFieldsAndMixedCaseEnglishTokens() {
+        List<FaqEntry> faqs = java.util.Arrays.asList(
+                null,
+                new FaqEntry("Q1", "彈性學制辦公室", "校學士會看 GPA 嗎？", null, null, null),
+                new FaqEntry("Q2", "彈性學制辦公室", "GPA 審查標準", "至少 2.0。", List.of("GPA", "審查"), List.of())
+        );
+
+        var results = bm25Service.search("gpa 審查", faqs, 5);
+
+        assertThat(results).isNotEmpty();
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q2");
+    }
+
+    @Test
+    void shouldTokenizeChineseBigramsAndLatinSeparately() {
+        var tokens = bm25Service.tokenize("休學 ABC，休學");
+
+        assertThat(tokens).contains("休", "學", "休學", "abc");
+        assertThat(bm25Service.tokenize(null)).isEmpty();
+        assertThat(bm25Service.tokenize("")).isEmpty();
+    }
+
+    @Test
+    void shouldHandleVeryLongQueriesWithoutFailing() {
+        List<FaqEntry> faqs = List.of(
+                new FaqEntry("Q1", "註冊組", "休學應如何申請？", "填寫申請表。", List.of("休學", "申請"), List.of())
+        );
+        String longQuery = "休學".repeat(3000);
+
+        var results = bm25Service.search(longQuery, faqs, 3);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.getFirst().faq().id()).isEqualTo("Q1");
+    }
 }

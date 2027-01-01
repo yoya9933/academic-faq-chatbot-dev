@@ -36,7 +36,12 @@ public class HybridRetrievalService {
 
     // The method is returned per request: fallback must not be mislabeled "Hybrid".
     public SearchResult searchWithMethod(String query, List<FaqEntry> faqs, int limit) {
-        List<RetrievedFaq> bm25Matches = bm25Service.search(query, faqs, Math.max(limit * 2, limit));
+        if (query == null || query.isBlank() || faqs == null || faqs.isEmpty() || limit <= 0) {
+            return new SearchResult(List.of(), "BM25");
+        }
+
+        int candidateLimit = Math.max(limit * 2, limit);
+        List<RetrievedFaq> bm25Matches = bm25Service.search(query, faqs, candidateLimit);
         List<RetrievedFaq> bm25Fallback = bm25Matches.stream().limit(limit).toList();
         if (!embeddingRetrievalService.isAvailable()) {
             return new SearchResult(bm25Fallback, "BM25");
@@ -44,12 +49,12 @@ public class HybridRetrievalService {
 
         List<RetrievedFaq> embeddingMatches;
         try {
-            embeddingMatches = embeddingRetrievalService.search(query, faqs, Math.max(limit * 2, limit));
+            embeddingMatches = embeddingRetrievalService.search(query, faqs, candidateLimit);
         } catch (RuntimeException exception) {
             log.warn("Embedding retrieval unavailable; falling back to BM25: {}", exception.toString());
             return new SearchResult(bm25Fallback, "BM25");
         }
-        if (embeddingMatches.isEmpty()) {
+        if (embeddingMatches == null || embeddingMatches.isEmpty()) {
             return new SearchResult(bm25Fallback, "BM25");
         }
         Map<String, ScoredFaq> combined = new HashMap<>();
@@ -58,7 +63,8 @@ public class HybridRetrievalService {
         mergeScores(combined, embeddingMatches, 0.55d);
 
         List<RetrievedFaq> ranked = combined.values().stream()
-                .sorted(Comparator.comparingDouble(ScoredFaq::score).reversed())
+                .sorted(Comparator.comparingDouble(ScoredFaq::score).reversed()
+                        .thenComparing(scored -> scored.faq().id(), Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(limit)
                 .map(ScoredFaq::toRetrievedFaq)
                 .toList();

@@ -18,14 +18,27 @@ public class BM25Service {
 
     private static final double K1 = 1.5d;
     private static final double B = 0.75d;
+    private static final int MAX_QUERY_CHARS = 1000;
 
     public List<RetrievedFaq> search(String query, List<FaqEntry> faqs, int limit) {
-        List<String> queryTokens = tokenize(query);
+        if (query == null || query.isBlank() || faqs == null || faqs.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+
+        List<FaqEntry> candidates = faqs.stream()
+                .filter(Objects::nonNull)
+                .toList();
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+
+        String boundedQuery = query.length() > MAX_QUERY_CHARS ? query.substring(0, MAX_QUERY_CHARS) : query;
+        List<String> queryTokens = tokenize(boundedQuery);
         if (queryTokens.isEmpty()) {
             return List.of();
         }
 
-        List<List<String>> docTokens = faqs.stream()
+        List<List<String>> docTokens = candidates.stream()
                 .map(this::toDocumentText)
                 .map(this::tokenize)
                 .toList();
@@ -34,15 +47,18 @@ public class BM25Service {
                 .mapToInt(List::size)
                 .average()
                 .orElse(1.0d);
+        if (averageLength <= 0.0d) {
+            averageLength = 1.0d;
+        }
 
         Map<String, Integer> documentFrequencies = buildDocumentFrequencies(docTokens);
         List<RetrievedFaq> ranked = new ArrayList<>();
 
-        for (int i = 0; i < faqs.size(); i++) {
-            double score = score(queryTokens, docTokens.get(i), documentFrequencies, faqs.size(), averageLength);
-            score = applyIntentAdjustments(query, faqs.get(i), score);
+        for (int i = 0; i < candidates.size(); i++) {
+            double score = score(queryTokens, docTokens.get(i), documentFrequencies, candidates.size(), averageLength);
+            score = applyIntentAdjustments(boundedQuery, candidates.get(i), score);
             if (score > 0.0d) {
-                ranked.add(new RetrievedFaq(faqs.get(i), score));
+                ranked.add(new RetrievedFaq(candidates.get(i), score));
             }
         }
 
@@ -53,11 +69,14 @@ public class BM25Service {
     }
 
     public List<String> tokenize(String text) {
+        if (text == null || text.isEmpty()) {
+            return List.of();
+        }
         List<String> tokens = new ArrayList<>();
         StringBuilder latinBuffer = new StringBuilder();
 
         for (char ch : text.toCharArray()) {
-            if (Character.isWhitespace(ch) || isPunctuation(ch)) {
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch) || isPunctuation(ch)) {
                 flushLatinBuffer(tokens, latinBuffer);
                 continue;
             }
@@ -118,17 +137,23 @@ public class BM25Service {
     }
 
     private String toDocumentText(FaqEntry faq) {
-        String keywordText = String.join(" ", faq.keywords());
+        String question = faq.question() == null ? "" : faq.question();
+        String answer = faq.answer() == null ? "" : faq.answer();
+        String keywordText = faq.keywords() == null
+                ? ""
+                : faq.keywords().stream()
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.joining(" "));
         return String.format(
                 Locale.ROOT,
                 "%s %s %s %s %s %s %s",
-                faq.question(),
-                faq.question(),
-                faq.question(),
+                question,
+                question,
+                question,
                 keywordText,
                 keywordText,
                 keywordText,
-                faq.answer()
+                answer
         );
     }
 
@@ -138,8 +163,10 @@ public class BM25Service {
         }
 
         String normalizedQuery = normalize(query);
-        String question = normalize(faq.question());
-        String keywordText = normalize(String.join(" ", faq.keywords()));
+        String question = normalize(faq.question() == null ? "" : faq.question());
+        String keywordText = normalize(faq.keywords() == null
+                ? ""
+                : faq.keywords().stream().filter(Objects::nonNull).collect(Collectors.joining(" ")));
 
         if (isGeneralLeaveOfAbsenceQuery(normalizedQuery)
                 && (question.contains("繼續休學") || keywordText.contains("繼續休學") || question.contains("目前休學中"))) {

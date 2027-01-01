@@ -5,7 +5,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 public class FaqRelevanceGate {
@@ -30,8 +32,20 @@ public class FaqRelevanceGate {
         }
 
         String query = normalize(question);
+        if (query.isEmpty()) {
+            return false;
+        }
         for (FaqEntry faq : faqs) {
-            String searchable = normalize(faq.question() + " " + String.join(" ", faq.keywords()));
+            if (faq == null) {
+                continue;
+            }
+            String faqQuestion = faq.question() == null ? "" : faq.question();
+            String faqKeywords = faq.keywords() == null
+                    ? ""
+                    : faq.keywords().stream()
+                            .filter(Objects::nonNull)
+                            .collect(Collectors.joining(" "));
+            String searchable = normalize(faqQuestion + " " + faqKeywords);
             for (String term : DOMAIN_TERMS) {
                 if (query.contains(term) && searchable.contains(term)) {
                     return true;

@@ -101,6 +101,9 @@ public class OllamaService {
     }
 
     private OllamaGenerateResponse postGenerate(String prompt, Map<String, Object> options) {
+        if (prompt == null || prompt.isBlank()) {
+            throw new IllegalStateException("Ollama prompt must not be blank.");
+        }
         OllamaGenerateRequest request = new OllamaGenerateRequest(model, prompt, false, keepAlive, options);
 
         HttpHeaders headers = new HttpHeaders();

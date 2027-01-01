@@ -3,6 +3,7 @@ package edu.ncku.faqchatbot.service;
 import edu.ncku.faqchatbot.model.ChatResponse;
 import edu.ncku.faqchatbot.model.FaqEntry;
 import edu.ncku.faqchatbot.model.IntentResponse;
+import edu.ncku.faqchatbot.model.Link;
 import edu.ncku.faqchatbot.model.RetrievedFaq;
 import edu.ncku.faqchatbot.model.SourceReference;
 import org.slf4j.Logger;
@@ -15,8 +16,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -30,6 +34,7 @@ public class ChatService {
     private static final String UNCERTAIN_REPLY = "不確定，請聯絡系辦";
     private static final String POLICY_REVIEW_REPLY =
             "校學士與雙主修／輔系的併行申請規定尚待人工確認，請洽成大彈性學制推動辦公室。";
+    private static final int MAX_MESSAGE_LENGTH = 500;
 
     private final FaqRepository faqRepository;
     private final HybridRetrievalService hybridRetrievalService;
@@ -70,31 +75,40 @@ public class ChatService {
         String requestId = UUID.randomUUID().toString().substring(0, 8);
         log.info("[chat:{}] received source={} messageLength={}", requestId, safeSource(source), safeLength(message));
 
+        String sanitizedMessage = sanitizeMessage(message);
+        if (sanitizedMessage == null
+                || sanitizedMessage.isEmpty()
+                || message.length() > MAX_MESSAGE_LENGTH) {
+            return abstain(UNCERTAIN_REPLY, "InvalidInput");
+        }
+
         if (source == null || !KNOWN_SOURCES.contains(source)) {
             return abstain(UNCERTAIN_REPLY, "UnknownSource");
         }
-        if (requiresPolicyReview(message, source)) {
+        if (requiresPolicyReview(sanitizedMessage, source)) {
             return abstain(POLICY_REVIEW_REPLY, "ManualReview");
         }
 
         // Never provide contradictory unreviewed FAQ records to the LLM.
         List<FaqEntry> faqs = faqRepository.findBySource(source).stream()
-                .filter(faq -> !REVIEW_PENDING_FAQ_IDS.contains(faq.id()))
+                .filter(faq -> faq != null && !REVIEW_PENDING_FAQ_IDS.contains(faq.id()))
                 .toList();
         // Inspect the original question, before LLM rewriting can insert keywords.
-        if (!faqRelevanceGate.hasEvidence(message, faqs)) {
+        if (!faqRelevanceGate.hasEvidence(sanitizedMessage, faqs)) {
             return abstain(UNCERTAIN_REPLY, "NoEvidence");
         }
 
-        IntentResponse intentResponse = classifyIntent(message);
+        IntentResponse intentResponse = classifyIntent(sanitizedMessage);
         log.info("[chat:{}] intent={}", requestId, intentResponse.getIntent());
 
-        String retrievalQuery = shouldRewrite(message) ? queryRewriteService.rewrite(message, source) : message;
-        if (!message.equals(retrievalQuery)) {
+        String retrievalQuery = shouldRewrite(sanitizedMessage)
+                ? queryRewriteService.rewrite(sanitizedMessage, source)
+                : sanitizedMessage;
+        if (!sanitizedMessage.equals(retrievalQuery)) {
             log.info(
                     "[chat:{}] query rewrite applied originalLength={} rewrittenLength={}",
                     requestId,
-                    safeLength(message),
+                    safeLength(sanitizedMessage),
                     safeLength(retrievalQuery)
             );
         }
@@ -115,12 +129,18 @@ public class ChatService {
         ));
 
         List<RetrievedFaq> promptMatches = selectPromptMatches(matches, hybridAvailable);
-        String prompt = promptService.buildPrompt(message, promptMatches);
-        String reply = ollamaService.generate(prompt);
+        String prompt = promptService.buildPrompt(sanitizedMessage, promptMatches);
+        String reply;
+        try {
+            reply = ollamaService.generate(prompt);
+        } catch (RuntimeException exception) {
+            log.warn("[chat:{}] answer generation failed: {}", requestId, exception.getClass().getSimpleName());
+            return abstain(UNCERTAIN_REPLY, "LLMUnavailable");
+        }
         if (reply == null || reply.isBlank() || UNCERTAIN_REPLY.equals(reply.trim())) {
             return abstain(UNCERTAIN_REPLY, "LLMRefusal");
         }
-        reply = applyIntentStrategy(reply, message, intentResponse);
+        reply = applyIntentStrategy(reply, sanitizedMessage, intentResponse);
         log.info("[chat:{}] completed retrievalMethod={} replyLength={}", requestId, retrievalMethod, safeLength(reply));
 
         // Cite only FAQs provided to the answer model, never incidental retrieval matches.
@@ -130,7 +150,7 @@ public class ChatService {
                         match.faq().question(),
                         match.faq().answer(),
                         round(match.score()),
-                        match.faq().links() != null ? match.faq().links() : List.of()
+                        safeLinks(match.faq().links())
                 ))
                 .toList();
 
@@ -155,7 +175,7 @@ public class ChatService {
     }
 
     public IntentResponse classifyIntent(String question) {
-        if (intentServiceUrl == null || restTemplate == null) {
+        if (question == null || question.isBlank() || intentServiceUrl == null || restTemplate == null) {
             return defaultIntentResponse();
         }
 
@@ -178,6 +198,9 @@ public class ChatService {
             return response;
         } catch (RestClientException exception) {
             log.warn("[chat] intent classification failed: {}", exception.getMessage());
+            return defaultIntentResponse();
+        } catch (RuntimeException exception) {
+            log.warn("[chat] intent classification failed: {}", exception.getClass().getSimpleName());
             return defaultIntentResponse();
         }
     }
@@ -243,6 +266,55 @@ public class ChatService {
             return null;
         }
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    private String sanitizeMessage(String message) {
+        if (message == null) {
+            return null;
+        }
+        StringBuilder cleaned = new StringBuilder(message.length());
+        for (int i = 0; i < message.length(); i++) {
+            char ch = message.charAt(i);
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch)) {
+                cleaned.append(' ');
+            } else {
+                cleaned.append(ch);
+            }
+        }
+        return cleaned.toString().replaceAll(" +", " ").strip();
+    }
+
+    private List<Link> safeLinks(List<Link> links) {
+        if (links == null || links.isEmpty()) {
+            return List.of();
+        }
+        return links.stream()
+                .filter(Objects::nonNull)
+                .filter(link -> isSafeHttpUrl(link.url()))
+                .map(link -> new Link(
+                        link.label() == null || link.label().isBlank() ? "相關連結" : link.label().strip(),
+                        link.url().strip()
+                ))
+                .toList();
+    }
+
+    private boolean isSafeHttpUrl(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String candidate = value.strip();
+        if (candidate.chars().anyMatch(ch -> Character.isWhitespace(ch) || Character.isISOControl(ch))) {
+            return false;
+        }
+        try {
+            URL url = new URL(candidate);
+            String protocol = url.getProtocol();
+            return ("http".equalsIgnoreCase(protocol) || "https".equalsIgnoreCase(protocol))
+                    && url.getHost() != null
+                    && !url.getHost().isBlank();
+        } catch (MalformedURLException exception) {
+            return false;
+        }
     }
 
     private double round(double value) {

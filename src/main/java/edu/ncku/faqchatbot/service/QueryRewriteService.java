@@ -11,6 +11,7 @@ public class QueryRewriteService {
     private final PromptService promptService;
     private final OllamaService ollamaService;
     private static final int MAX_CACHE_ENTRIES = 256;
+    private static final int MAX_REWRITE_LENGTH = 500;
     private final Map<RewriteKey, String> cache = new ConcurrentHashMap<>();
 
     public QueryRewriteService(PromptService promptService, OllamaService ollamaService) {
@@ -58,9 +59,13 @@ public class QueryRewriteService {
                 .orElse(fallback);
 
         if (singleLine.startsWith("改寫：")) {
-            return singleLine.substring(3).trim();
+            singleLine = singleLine.substring(3).trim();
         }
-        return singleLine;
+        String cleaned = singleLine.replaceAll("\\p{Cc}+", " ").replaceAll("\\s+", " ").strip();
+        if (cleaned.isBlank() || cleaned.length() > MAX_REWRITE_LENGTH) {
+            return fallback;
+        }
+        return cleaned;
     }
 
     private record RewriteKey(String source, String question) {

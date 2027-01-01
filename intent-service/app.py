@@ -5,20 +5,30 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from prompts import INTENT_CLASSIFICATION_PROMPT
 
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "deepseek-r1:14b")
+OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "60"))
 
 app = FastAPI(title="intent-service")
 
 
 class IntentRequest(BaseModel):
-    question: str
-    student_id: str | None = None
+    question: str = Field(min_length=1, max_length=500)
+    student_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("question")
+    @classmethod
+    def normalize_question(cls, value: str) -> str:
+        cleaned = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in value)
+        cleaned = " ".join(cleaned.split())
+        if not cleaned:
+            raise ValueError("question must not be blank")
+        return cleaned
 
 
 class IntentEntities(BaseModel):
@@ -54,7 +64,7 @@ async def classify(request: IntentRequest) -> IntentResponse:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT) as client:
             response = await client.post(f"{OLLAMA_URL}/api/generate", json=payload)
             response.raise_for_status()
         generated = response.json().get("response", "")

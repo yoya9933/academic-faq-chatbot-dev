@@ -495,13 +495,16 @@
         statusBox.textContent = "查詢中，正在整理回答與參考依據。";
         statusBox.className = "status";
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 90000);
         try {
             const response = await fetch("/chat", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify({ message, source })
+                body: JSON.stringify({ message, source }),
+                signal: controller.signal
             });
 
             const payload = await response.json();
@@ -512,9 +515,13 @@
             renderResult(payload);
             lockForm();
         } catch (error) {
-            statusBox.textContent = error.message || "查詢失敗";
+            statusBox.textContent = error.name === "AbortError"
+                ? "查詢逾時，請稍後再試。"
+                : (error.message || "查詢失敗");
             statusBox.className = "status error";
             submitButton.disabled = false;
+        } finally {
+            clearTimeout(timeoutId);
         }
     });
 
@@ -536,12 +543,14 @@
                 ? `<div class="source-links">${links.map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label)}</a>`).join("")}</div>`
                 : "";
 
+            const score = Number(source.score);
+            const scoreText = Number.isFinite(score) ? score.toFixed(2) : "-";
             const item = document.createElement("article");
             item.className = "source-card";
             item.innerHTML = `
                 <div class="source-meta">
                     <span>${escapeHtml(source.id)}</span>
-                    <span>相關分數 ${Number(source.score).toFixed(2)}</span>
+                    <span>相關分數 ${scoreText}</span>
                 </div>
                 <h3>${escapeHtml(source.question)}</h3>
                 <p>${escapeHtml(source.answer)}</p>
@@ -578,9 +587,17 @@
     }
 
     function isSafeHttpUrl(value) {
+        if (typeof value !== "string") {
+            return false;
+        }
+        const trimmed = value.trim();
+        if (!trimmed || /[\u0000-\u0020\u007f]/.test(trimmed)) {
+            return false;
+        }
         try {
-            const url = new URL(value);
-            return url.protocol === "https:" || url.protocol === "http:";
+            const url = new URL(trimmed);
+            return (url.protocol === "https:" || url.protocol === "http:")
+                && url.hostname.length > 0;
         } catch {
             return false;
         }

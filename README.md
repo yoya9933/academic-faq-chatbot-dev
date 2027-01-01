@@ -102,3 +102,6 @@ python3 scripts/score_review.py review_flexible.csv --require-complete
 | `INTENT_SERVICE_URL` | 本機 `http://localhost:8001`／Docker `http://intent-service:8001` | 意圖分類服務位址 |
 | `CHATBOT_QUERY_REWRITE_ENABLED` | 本機 `false`／Docker `true` | 是否啟用檢索前查詢改寫 |
 | `CHATBOT_QUERY_REWRITE_MIN_CHARS` | `12` | 短於此字數時略過查詢改寫 |
+| `CHATBOT_RATE_LIMIT_ENABLED` | `true` | 是否啟用 `/chat` 速率限制 |
+| `CHATBOT_RATE_LIMIT_MAX_REQUESTS` | `30` | 單一來源於時間窗內允許的請求數 |
+| `CHATBOT_RATE_LIMIT_WINDOW_SECONDS` | `60` | 速率限制時間窗（秒） |

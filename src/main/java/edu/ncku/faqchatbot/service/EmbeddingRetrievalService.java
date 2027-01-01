@@ -65,10 +65,18 @@ public class EmbeddingRetrievalService {
     }
 
     public List<RetrievedFaq> search(String query, List<FaqEntry> faqs, int limit) {
+        if (query == null || query.isBlank() || faqs == null || faqs.isEmpty() || limit <= 0 || store == null) {
+            return List.of();
+        }
+
         Map<String, FaqEntry> faqById = faqs.stream()
-                .collect(Collectors.toMap(FaqEntry::id, f -> f));
+                .filter(faq -> faq != null && faq.id() != null)
+                .collect(Collectors.toMap(FaqEntry::id, f -> f, (first, duplicate) -> first));
 
         Embedding queryEmbedding = embeddingModel.embed(query).content();
+        if (queryEmbedding == null) {
+            return List.of();
+        }
         int oversample = limit * 3;
         List<EmbeddingMatch<TextSegment>> matches = store.findRelevant(queryEmbedding, oversample);
 
@@ -78,7 +86,9 @@ public class EmbeddingRetrievalService {
                     FaqEntry faq = faqById.get(id);
                     return faq != null ? new RetrievedFaq(faq, match.score()) : null;
                 })
-                .filter(rf -> rf != null)
+                .filter(rf -> rf != null && rf.score() > 0.0d)
+                .sorted((left, right) -> Double.compare(right.score(), left.score()))
+                .limit(limit)
                 .toList();
     }
 
